@@ -79,8 +79,8 @@ else
     cd "$ROOT_DIR/frontend"
     VITE_API_TARGET="http://${BACKEND_HOST}:${BACKEND_PORT}" \
     FRONTEND_PORT="${FRONTEND_PORT}" \
-    nohup "$ROOT_DIR/frontend/node_modules/.bin/vite" --host 127.0.0.1 --port "${FRONTEND_PORT}" \
-      >"$ROOT_DIR/.run/logs/frontend.log" 2>&1 &
+    setsid "$ROOT_DIR/frontend/node_modules/.bin/vite" --host 127.0.0.1 --port "${FRONTEND_PORT}" \
+      </dev/null >"$ROOT_DIR/.run/logs/frontend.log" 2>&1 &
     echo $! > "$ROOT_DIR/.run/frontend.pid"
   )
 fi
