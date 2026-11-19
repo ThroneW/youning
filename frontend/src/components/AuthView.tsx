@@ -43,10 +43,10 @@ export function AuthView({ onSuccess }: Props) {
         <div className="flex flex-col items-center text-center">
           <YouningAvatar mood="warm" size="lg" />
           <h1 className="mt-4 font-serif text-2xl font-semibold tracking-tight text-[#2F2A25]">
-            Youning · 悠宁
+            Youning · 柚宁
           </h1>
           <p className="mt-1.5 text-sm leading-relaxed text-[#786E64]">
-            在忙碌和迷茫里，留一个安放情绪、理清方向的小角落
+            夏天的清凉，晚霞的宁静——留一个安放情绪、理清方向的小角落
           </p>
         </div>
 

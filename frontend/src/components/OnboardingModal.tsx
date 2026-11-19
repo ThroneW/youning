@@ -47,7 +47,7 @@ export function OnboardingModal({ profile, onComplete }: Props) {
           <div>
             <p className="text-xs font-medium text-[#8A7F74]">初次见面 · 第 {step} / 3 步</p>
             <h2 className="font-serif text-lg font-semibold text-[#2F2A25]">
-              你好呀，我是 Youning（悠宁）
+              你好呀，我是 Youning（柚宁）
             </h2>
           </div>
         </div>

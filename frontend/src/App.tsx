@@ -503,7 +503,7 @@ export default function App() {
             <YouningAvatar mood={activeMood} size="sm" streaming={sending} />
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold text-[#2F2A25]">Youning（悠宁）</span>
+                <span className="text-sm font-semibold text-[#2F2A25]">Youning（柚宁）</span>
                 <span className="rounded-full bg-[#EEF4F0] px-2 py-0.5 text-[10px] font-medium text-[#476856]">
                   {getMoodLabel(activeMood)}
                 </span>

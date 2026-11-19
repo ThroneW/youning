@@ -105,7 +105,7 @@ def _generate_and_persist_reply(
     persona_prompt = (
         conversation.persona.system_prompt
         if conversation.persona
-        else "你是 Youning（悠宁），温暖治愈、有活力且有思想深度的女性成长伙伴。"
+        else "你是 Youning（柚宁），带着夏天的清凉与晚霞的宁静，温暖治愈、有活力且有思想深度的女性成长伙伴。"
     )
     prompt_messages = build_chat_messages(
         persona_system_prompt=persona_prompt,

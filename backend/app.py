@@ -61,8 +61,8 @@ def _register_commands(app: Flask) -> None:
 
     @app.cli.command("seed-personas")
     def seed_personas_cmd():
-        """Seed the flagship Youning persona idempotently."""
-        persona = seed_default_personas()
+        """Seed or sync the flagship Youning persona idempotently."""
+        persona = seed_default_personas(sync_existing=True)
         click.echo(f"Seeded persona: {persona.slug} ({persona.name})")
 
 
