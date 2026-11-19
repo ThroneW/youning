@@ -1,0 +1,441 @@
+"""Chat turn orchestrator: SSE streaming, idempotency, UI choice cards, & disconnect resilience."""
+import json
+import time
+from typing import Iterator, Optional
+import uuid
+from flask import current_app
+from extensions.ext_database import db
+from models.base import utcnow
+from models.conversation import Conversation
+from models.message import Message
+from models.profile import UserProfile
+from .llm_client import LLMClient, LLMConfigError, LLMError
+from .memory import retrieve_relevant_memories
+from .prompt_builder import build_chat_messages
+from .router import RouteDecision, route_turn
+from .safety import CRISIS_FALLBACK_TEXT, CRISIS_UI_CARD
+from .stream_parser import StreamCardParser
+
+
+def sse_event(event: str, payload: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _derive_conversation_title(user_text: str) -> str:
+    compact = " ".join((user_text or "").strip().split())
+    if not compact:
+        return "新的对话"
+    return compact[:18] + ("…" if len(compact) > 18 else "")
+
+
+def _load_recent_history(
+    conversation_id: uuid.UUID,
+    exclude_ids: set[uuid.UUID],
+    max_messages: int,
+) -> list[dict]:
+    rows = (
+        Message.query.filter_by(conversation_id=conversation_id)
+        .filter(Message.status == "completed")
+        .order_by(Message.created_at.desc())
+        .limit(max_messages + len(exclude_ids) + 2)
+        .all()
+    )
+    filtered = [m for m in reversed(rows) if m.id not in exclude_ids]
+    return [{"role": m.role, "content": m.content} for m in filtered[-max_messages:]]
+
+
+def _replay_completed_assistant(assistant_msg: Message) -> Iterator[str]:
+    yield sse_event(
+        "meta",
+        {
+            "message_id": str(assistant_msg.id),
+            "mode": assistant_msg.mode or "empathy",
+            "mood_tag": assistant_msg.mood_tag or "warm",
+            "risk_level": assistant_msg.risk_level or "none",
+            "user_emotion": assistant_msg.user_emotion or "",
+            "replayed": True,
+        },
+    )
+    if assistant_msg.content:
+        yield sse_event("delta", {"text": assistant_msg.content})
+    if assistant_msg.ui_payload:
+        yield sse_event("ui_card", assistant_msg.ui_payload)
+    yield sse_event(
+        "done",
+        {
+            "message_id": str(assistant_msg.id),
+            "status": assistant_msg.status,
+            "replayed": True,
+        },
+    )
+
+
+def _generate_and_persist_reply(
+    *,
+    conversation: Conversation,
+    profile: Optional[UserProfile],
+    user_msg: Message,
+    assistant_msg: Message,
+    llm_client: LLMClient,
+    max_history: int,
+    max_drain_seconds: float = 12.0,
+) -> Iterator[str]:
+    history = _load_recent_history(
+        conversation.id,
+        exclude_ids={user_msg.id, assistant_msg.id},
+        max_messages=max_history,
+    )
+
+    decision: RouteDecision = route_turn(user_msg.content, history, llm_client)
+
+    assistant_msg.mode = decision.mode
+    assistant_msg.mood_tag = decision.mood_tag
+    assistant_msg.user_emotion = decision.user_emotion
+    assistant_msg.risk_level = decision.risk_level
+    user_msg.user_emotion = decision.user_emotion
+    user_msg.risk_level = decision.risk_level
+    db.session.commit()
+
+    yield sse_event("meta", decision.to_meta(str(assistant_msg.id)))
+
+    memories: list[dict] = []
+    if decision.need_memory and decision.risk_level != "crisis":
+        memories = retrieve_relevant_memories(conversation.user_id, limit=5)
+
+    persona_prompt = (
+        conversation.persona.system_prompt
+        if conversation.persona
+        else "你是 Youning（悠宁），温暖治愈、有活力且有思想深度的女性成长伙伴。"
+    )
+    prompt_messages = build_chat_messages(
+        persona_system_prompt=persona_prompt,
+        decision=decision,
+        profile=profile.to_dict() if profile else None,
+        running_summary=conversation.running_summary or "",
+        memories=memories,
+        history=history,
+        user_text=user_msg.content,
+        max_history=max_history,
+    )
+
+    parser = StreamCardParser()
+    stream_iter: Optional[Iterator[str]] = None
+    finished_normally = False
+
+    try:
+        stream_iter = llm_client.chat_stream(prompt_messages)
+        for chunk in stream_iter:
+            prose_delta = parser.feed(chunk)
+            if prose_delta:
+                yield sse_event("delta", {"text": prose_delta})
+
+        trailing, parsed_card = parser.finalize()
+        if trailing:
+            yield sse_event("delta", {"text": trailing})
+
+        final_text = parser.full_prose
+        final_card = CRISIS_UI_CARD if decision.risk_level == "crisis" else parsed_card
+
+        if not final_text:
+            if decision.risk_level == "crisis":
+                final_text = CRISIS_FALLBACK_TEXT
+                yield sse_event("delta", {"text": final_text})
+            else:
+                assistant_msg.status = "interrupted"
+                db.session.commit()
+                finished_normally = True
+                yield sse_event(
+                    "error",
+                    {
+                        "message_id": str(assistant_msg.id),
+                        "code": "EMPTY_RESPONSE",
+                        "message": "刚才信号好像走神了一下，你可以点“重说一遍”。",
+                    },
+                )
+                return
+
+        assistant_msg.content = final_text
+        assistant_msg.ui_payload = final_card
+        assistant_msg.status = "completed"
+        conversation.last_message_at = utcnow()
+        db.session.commit()
+        finished_normally = True
+
+        if final_card:
+            yield sse_event("ui_card", final_card)
+
+        yield sse_event(
+            "done",
+            {
+                "message_id": str(assistant_msg.id),
+                "conversation_id": str(conversation.id),
+                "conversation_title": conversation.title,
+                "status": "completed",
+                "mode": decision.mode,
+                "mood_tag": decision.mood_tag,
+                "risk_level": decision.risk_level,
+            },
+        )
+
+    except GeneratorExit:
+        if finished_normally:
+            raise
+        # Client disconnected mid-stream: drain remaining short reply so refresh shows complete message.
+        deadline = time.monotonic() + max_drain_seconds
+        completed = False
+        if stream_iter is not None:
+            try:
+                for chunk in stream_iter:
+                    parser.feed(chunk)
+                    if time.monotonic() > deadline:
+                        break
+                else:
+                    completed = True
+                parser.finalize()
+            except Exception:
+                completed = False
+
+        final_text = parser.full_prose
+        final_card = CRISIS_UI_CARD if decision.risk_level == "crisis" else parser.ui_card
+        if decision.risk_level == "crisis" and not final_text:
+            final_text = CRISIS_FALLBACK_TEXT
+            completed = True
+
+        assistant_msg.content = final_text
+        assistant_msg.ui_payload = final_card
+        assistant_msg.status = "completed" if (completed and final_text) else "interrupted"
+        conversation.last_message_at = utcnow()
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+        raise
+
+    except LLMConfigError as exc:
+        if decision.risk_level == "crisis":
+            assistant_msg.content = CRISIS_FALLBACK_TEXT
+            assistant_msg.ui_payload = CRISIS_UI_CARD
+            assistant_msg.status = "completed"
+            conversation.last_message_at = utcnow()
+            db.session.commit()
+            yield sse_event("delta", {"text": CRISIS_FALLBACK_TEXT})
+            yield sse_event("ui_card", CRISIS_UI_CARD)
+            yield sse_event(
+                "done",
+                {
+                    "message_id": str(assistant_msg.id),
+                    "status": "completed",
+                    "risk_level": "crisis",
+                },
+            )
+            return
+
+        assistant_msg.content = parser.full_prose
+        assistant_msg.status = "interrupted"
+        db.session.commit()
+        yield sse_event(
+            "error",
+            {
+                "message_id": str(assistant_msg.id),
+                "code": "LLM_NOT_CONFIGURED",
+                "message": str(exc),
+            },
+        )
+
+    except LLMError as exc:
+        current_app.logger.warning("LLM stream error: %s", exc)
+        if decision.risk_level == "crisis":
+            fallback = parser.full_prose or CRISIS_FALLBACK_TEXT
+            assistant_msg.content = fallback
+            assistant_msg.ui_payload = CRISIS_UI_CARD
+            assistant_msg.status = "completed"
+            conversation.last_message_at = utcnow()
+            db.session.commit()
+            if not parser.full_prose:
+                yield sse_event("delta", {"text": fallback})
+            yield sse_event("ui_card", CRISIS_UI_CARD)
+            yield sse_event(
+                "done",
+                {
+                    "message_id": str(assistant_msg.id),
+                    "status": "completed",
+                    "risk_level": "crisis",
+                },
+            )
+            return
+
+        assistant_msg.content = parser.full_prose
+        assistant_msg.status = "interrupted"
+        conversation.last_message_at = utcnow()
+        db.session.commit()
+        yield sse_event(
+            "error",
+            {
+                "message_id": str(assistant_msg.id),
+                "code": "UPSTREAM_STREAM_ERROR",
+                "message": "网络稍微卡了一下，刚刚说到一半的内容已经帮你留着了，可以点“重说一遍”。",
+            },
+        )
+
+
+def stream_chat_turn(
+    *,
+    conversation_id: uuid.UUID,
+    user_id: uuid.UUID,
+    content: str,
+    client_msg_id: Optional[str],
+    llm_client: LLMClient,
+    max_history: int = 14,
+) -> Iterator[str]:
+    """Entry point for POST /conversations/:id/messages with client_msg_id idempotency."""
+    conversation = Conversation.query.filter_by(id=conversation_id, user_id=user_id).first()
+    if conversation is None:
+        yield sse_event("error", {"code": "NOT_FOUND", "message": "对话不存在。"})
+        return
+
+    clean_text = (content or "").strip()
+    clean_client_id = (client_msg_id or "").strip()[:64] or None
+    profile = db.session.get(UserProfile, user_id)
+
+    user_msg: Optional[Message] = None
+    assistant_msg: Optional[Message] = None
+
+    if clean_client_id:
+        existing_user = Message.query.filter_by(
+            user_id=user_id,
+            client_msg_id=clean_client_id,
+            role="user",
+        ).first()
+        if existing_user is not None:
+            if existing_user.conversation_id != conversation.id:
+                yield sse_event(
+                    "error",
+                    {
+                        "code": "CLIENT_MSG_ID_CONFLICT",
+                        "message": "消息标识与当前会话不匹配，请刷新后重试。",
+                    },
+                )
+                return
+            user_msg = existing_user
+            existing_reply = (
+                Message.query.filter_by(
+                    conversation_id=conversation.id,
+                    reply_to_message_id=existing_user.id,
+                    role="assistant",
+                )
+                .order_by(Message.created_at.desc())
+                .first()
+            )
+            if existing_reply is not None:
+                if existing_reply.status == "completed":
+                    yield from _replay_completed_assistant(existing_reply)
+                    return
+                if existing_reply.status == "streaming":
+                    yield sse_event(
+                        "error",
+                        {
+                            "message_id": str(existing_reply.id),
+                            "code": "ALREADY_STREAMING",
+                            "message": "上一条消息还在回复中，稍等几秒刷新即可看到完整内容。",
+                        },
+                    )
+                    return
+                # Reuse interrupted placeholder
+                assistant_msg = existing_reply
+                assistant_msg.content = ""
+                assistant_msg.ui_payload = None
+                assistant_msg.status = "streaming"
+
+    if user_msg is None:
+        user_msg = Message(
+            conversation_id=conversation.id,
+            user_id=user_id,
+            client_msg_id=clean_client_id,
+            role="user",
+            content=clean_text,
+            status="completed",
+        )
+        db.session.add(user_msg)
+        db.session.flush()
+
+        if conversation.title == "新的对话":
+            conversation.title = _derive_conversation_title(clean_text)
+
+    if assistant_msg is None:
+        assistant_msg = Message(
+            conversation_id=conversation.id,
+            user_id=user_id,
+            reply_to_message_id=user_msg.id,
+            role="assistant",
+            content="",
+            status="streaming",
+        )
+        db.session.add(assistant_msg)
+
+    conversation.last_message_at = utcnow()
+    db.session.commit()
+
+    yield from _generate_and_persist_reply(
+        conversation=conversation,
+        profile=profile,
+        user_msg=user_msg,
+        assistant_msg=assistant_msg,
+        llm_client=llm_client,
+        max_history=max_history,
+    )
+
+
+def regenerate_assistant_message(
+    *,
+    conversation_id: uuid.UUID,
+    user_id: uuid.UUID,
+    assistant_msg_id: uuid.UUID,
+    llm_client: LLMClient,
+    max_history: int = 14,
+) -> Iterator[str]:
+    """Retry an interrupted or completed assistant reply cleanly in place."""
+    conversation = Conversation.query.filter_by(id=conversation_id, user_id=user_id).first()
+    if conversation is None:
+        yield sse_event("error", {"code": "NOT_FOUND", "message": "对话不存在。"})
+        return
+
+    assistant_msg = Message.query.filter_by(
+        id=assistant_msg_id,
+        conversation_id=conversation.id,
+        user_id=user_id,
+        role="assistant",
+    ).first()
+    if assistant_msg is None:
+        yield sse_event("error", {"code": "NOT_FOUND", "message": "未找到该条回复。"})
+        return
+
+    if assistant_msg.reply_to_message_id:
+        user_msg = db.session.get(Message, assistant_msg.reply_to_message_id)
+    else:
+        user_msg = (
+            Message.query.filter_by(conversation_id=conversation.id, role="user")
+            .filter(Message.created_at <= assistant_msg.created_at)
+            .order_by(Message.created_at.desc())
+            .first()
+        )
+    if user_msg is None:
+        yield sse_event(
+            "error",
+            {"code": "SOURCE_MESSAGE_NOT_FOUND", "message": "未找到对应的原始提问。"},
+        )
+        return
+
+    profile = db.session.get(UserProfile, user_id)
+    assistant_msg.content = ""
+    assistant_msg.ui_payload = None
+    assistant_msg.status = "streaming"
+    db.session.commit()
+
+    yield from _generate_and_persist_reply(
+        conversation=conversation,
+        profile=profile,
+        user_msg=user_msg,
+        assistant_msg=assistant_msg,
+        llm_client=llm_client,
+        max_history=max_history,
+    )

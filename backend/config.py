@@ -1,0 +1,132 @@
+"""Application configuration loaded from repository-root .env and process env."""
+from datetime import timedelta
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+from sqlalchemy.engine import URL
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(REPO_ROOT / ".env", override=False, interpolate=False)
+
+
+def _env(name: str, default: str = "") -> str:
+    value = os.environ.get(name)
+    return default if value is None or value == "" else value
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    return int(raw)
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    return float(raw)
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def build_database_uri() -> str:
+    explicit = os.environ.get("DATABASE_URL")
+    if explicit:
+        return explicit
+    password = os.environ.get("DB_PASSWORD", "")
+    if not password:
+        raise RuntimeError(
+            "Missing required environment variable: DB_PASSWORD. "
+            "Copy .env.example to .env and configure DB_PASSWORD."
+        )
+    return URL.create(
+        "postgresql+psycopg2",
+        username=_env("DB_USERNAME", "youning"),
+        password=password,
+        host=_env("DB_HOST", "127.0.0.1"),
+        port=_env_int("DB_PORT", 5435),
+        database=_env("DB_DATABASE", "youning"),
+    ).render_as_string(hide_password=False)
+
+
+def build_redis_url() -> str:
+    explicit = os.environ.get("REDIS_URL")
+    if explicit:
+        return explicit
+    host = _env("REDIS_HOST", "127.0.0.1")
+    port = _env_int("REDIS_PORT", 6385)
+    db_index = _env_int("REDIS_DB", 0)
+    return f"redis://{host}:{port}/{db_index}"
+
+
+def load_app_config(testing: bool = False) -> dict:
+    secret_key = os.environ.get("SECRET_KEY", "")
+    if not secret_key:
+        if testing:
+            secret_key = "test-only-secret-key"
+        else:
+            raise RuntimeError(
+                "Missing required environment variable: SECRET_KEY. "
+                "Copy .env.example to .env and configure SECRET_KEY."
+            )
+
+    redis_url = build_redis_url()
+    chat_base_url = _env("CHAT_MODEL_BASE_URL", "https://api.deepseek.com")
+    chat_api_key = _env("CHAT_MODEL_API_KEY", "")
+    chat_model_name = _env("CHAT_MODEL_NAME", "deepseek-chat")
+
+    return {
+        "DEBUG": _env_bool("DEBUG", False),
+        "TESTING": testing,
+        "TIMEZONE": _env("TIMEZONE", "Asia/Shanghai"),
+        "SECRET_KEY": secret_key,
+        "SQLALCHEMY_DATABASE_URI": (
+            os.environ.get("TEST_DATABASE_URL", "")
+            if testing and os.environ.get("TEST_DATABASE_URL")
+            else build_database_uri()
+        ),
+        "SQLALCHEMY_TRACK_MODIFICATIONS": False,
+        "SQLALCHEMY_ENGINE_OPTIONS": {"pool_pre_ping": True},
+        "SESSION_COOKIE_HTTPONLY": True,
+        "SESSION_COOKIE_SAMESITE": "Lax",
+        "PERMANENT_SESSION_LIFETIME": timedelta(days=14),
+        "REDIS_URL": redis_url,
+        "CELERY": {
+            "broker_url": redis_url,
+            "result_backend": redis_url,
+            "task_ignore_result": True,
+            "timezone": _env("TIMEZONE", "Asia/Shanghai"),
+        },
+        # Decoupled model settings
+        "CHAT_MODEL_BASE_URL": chat_base_url,
+        "CHAT_MODEL_API_KEY": chat_api_key,
+        "CHAT_MODEL_NAME": chat_model_name,
+        "CHAT_TEMPERATURE": _env_float("CHAT_TEMPERATURE", 0.75),
+        "ROUTER_MODEL_BASE_URL": _env("ROUTER_MODEL_BASE_URL", chat_base_url),
+        "ROUTER_MODEL_API_KEY": _env("ROUTER_MODEL_API_KEY", chat_api_key),
+        "ROUTER_MODEL_NAME": _env("ROUTER_MODEL_NAME", chat_model_name),
+        "ROUTER_TEMPERATURE": _env_float("ROUTER_TEMPERATURE", 0.1),
+        "EMBEDDING_MODEL_BASE_URL": _env(
+            "EMBEDDING_MODEL_BASE_URL",
+            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        ),
+        "EMBEDDING_MODEL_API_KEY": _env("EMBEDDING_MODEL_API_KEY", ""),
+        "EMBEDDING_MODEL_NAME": _env("EMBEDDING_MODEL_NAME", "text-embedding-v4"),
+        "EMBEDDING_DIM": _env_int("EMBEDDING_DIM", 1024),
+        # Conversation & timeouts
+        "SHORT_TERM_MAX_MESSAGES": _env_int("SHORT_TERM_MAX_MESSAGES", 14),
+        "LLM_TIMEOUT_SECONDS": _env_float("LLM_TIMEOUT_SECONDS", 45.0),
+        "ROUTER_TIMEOUT_SECONDS": _env_float("ROUTER_TIMEOUT_SECONDS", 8.0),
+        "BACKEND_HOST": _env("BACKEND_HOST", "127.0.0.1"),
+        "BACKEND_PORT": _env_int("BACKEND_PORT", 5050),
+    }
+
+
+EMBEDDING_DIM = _env_int("EMBEDDING_DIM", 1024)

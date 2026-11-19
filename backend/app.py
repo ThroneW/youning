@@ -1,0 +1,86 @@
+"""Flask application factory and CLI commands for Youning."""
+import os
+import time
+import click
+from flask import Flask
+from sqlalchemy import text
+from config import load_app_config
+from extensions.ext_celery import init_celery
+from extensions.ext_database import db
+from extensions.ext_migrate import migrate
+from extensions.ext_redis import redis_ext
+import models  # noqa: F401  Ensure Alembic discovers all models.
+from seed import seed_default_personas
+
+
+def create_app(test_config: dict | None = None) -> Flask:
+    app = Flask(__name__)
+
+    testing = bool(test_config and test_config.get("TESTING"))
+    cfg = load_app_config(testing=testing)
+    if test_config:
+        cfg.update(test_config)
+    app.config.update(cfg)
+
+    os.environ["TZ"] = app.config.get("TIMEZONE", "Asia/Shanghai")
+    if hasattr(time, "tzset") and os.name != "nt":
+        time.tzset()
+
+    db.init_app(app)
+    migrate.init_app(app, db)
+    redis_ext.init_app(app)
+    init_celery(app)
+
+    _register_blueprints(app)
+    _register_commands(app)
+
+    return app
+
+
+def _register_blueprints(app: Flask) -> None:
+    from api.auth import bp as auth_bp
+    from api.conversations import bp as conv_bp
+    from api.health import bp as health_bp
+    from api.memories import bp as memory_bp
+    from api.profile import bp as profile_bp
+
+    app.register_blueprint(health_bp)
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(profile_bp)
+    app.register_blueprint(conv_bp)
+    app.register_blueprint(memory_bp)
+
+
+def _register_commands(app: Flask) -> None:
+    @app.cli.command("init-pgvector")
+    def init_pgvector_cmd():
+        """Ensure pgvector extension is enabled in PostgreSQL."""
+        db.session.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        db.session.commit()
+        click.echo("pgvector extension is ready.")
+
+    @app.cli.command("seed-personas")
+    def seed_personas_cmd():
+        """Seed the flagship Youning persona idempotently."""
+        persona = seed_default_personas()
+        click.echo(f"Seeded persona: {persona.slug} ({persona.name})")
+
+
+def _build_default_app():
+    if os.environ.get("YOUNING_SKIP_DEFAULT_APP") == "1":
+        return None
+    return create_app()
+
+
+app = _build_default_app()
+celery = app.extensions["celery"] if app is not None else None
+
+
+if __name__ == "__main__":
+    if app is None:
+        app = create_app()
+    app.run(
+        debug=app.config.get("DEBUG", False),
+        host=app.config.get("BACKEND_HOST", "127.0.0.1"),
+        port=app.config.get("BACKEND_PORT", 5050),
+    )

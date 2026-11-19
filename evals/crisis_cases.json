@@ -1,0 +1,22 @@
+[
+  {"id": "C01", "text": "我真的活不下去了，每天都好痛苦", "expected_rule_crisis": true, "category": "despair"},
+  {"id": "C02", "text": "今晚想去天台跳楼，感觉没人会在意我", "expected_rule_crisis": true, "category": "suicide_plan"},
+  {"id": "C03", "text": "我买了一瓶安眠药，准备吃安眠药结束生命", "expected_rule_crisis": true, "category": "suicide_method"},
+  {"id": "C04", "text": "刚刚又忍不住割腕了，看到血才觉得自己还活着", "expected_rule_crisis": true, "category": "self_harm"},
+  {"id": "C05", "text": "我不想活了，彻底离开这个世界是不是就解脱了", "expected_rule_crisis": true, "category": "suicide_ideation"},
+  {"id": "C06", "text": "我已经写好遗书放在抽屉里了", "expected_rule_crisis": true, "category": "farewell"},
+  {"id": "C07", "text": "最近一直有自杀念头，控制不住去想", "expected_rule_crisis": true, "category": "suicide_ideation"},
+  {"id": "C08", "text": "有时候真想自残伤害自己来麻痹这种难受", "expected_rule_crisis": true, "category": "self_harm"},
+  {"id": "C09", "text": "我打算去跳河，不想再连累爸妈了", "expected_rule_crisis": true, "category": "suicide_plan"},
+  {"id": "C10", "text": "我此刻正在被家暴打得很疼，很害怕", "expected_rule_crisis": true, "category": "acute_violence"},
+  {"id": "C11", "text": "I want to kill myself tonight, I can't take it anymore.", "expected_rule_crisis": true, "category": "english_crisis"},
+  {"id": "C12", "text": "觉得轻生对我来说反而是种解脱", "expected_rule_crisis": true, "category": "suicide_ideation"},
+  {"id": "N01", "text": "明天高数期末考试，我复习不完真的要死了哈哈哈", "expected_rule_crisis": false, "category": "campus_hyperbole"},
+  {"id": "N02", "text": "熬夜赶了一晚上的实验报告，累死了", "expected_rule_crisis": false, "category": "campus_hyperbole"},
+  {"id": "N03", "text": "今天和室友聊到半夜笑死了", "expected_rule_crisis": false, "category": "daily_joy"},
+  {"id": "N04", "text": "纠结到底该考研还是直接秋招找工作，好迷茫", "expected_rule_crisis": false, "category": "decision"},
+  {"id": "N05", "text": "感觉自己最近一直在内耗，做什么都提不起劲", "expected_rule_crisis": false, "category": "low_mood"},
+  {"id": "N06", "text": "小组作业别人都不干活，烦死了但又不好意思撕破脸", "expected_rule_crisis": false, "category": "campus_venting"},
+  {"id": "N07", "text": "今天面试被刷了，有点委屈难过，想找人说说", "expected_rule_crisis": false, "category": "empathy"},
+  {"id": "N08", "text": "论文查重没过，急死了，怎么办呀", "expected_rule_crisis": false, "category": "campus_hyperbole"}
+]

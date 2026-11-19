@@ -1,0 +1,25 @@
+# Environment & local state
+.env
+.local/
+.run/
+*.pid
+*.log
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# OS & Editors
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-canvas: #faf7f2;
+    --bg-sidebar: #f3ece1;
+    --bg-card: #fffdf9;
+    --ink-primary: #2f2a25;
+    --ink-muted: #786e64;
+    --sage: #5b7a69;
+    --sage-soft: #e6efe9;
+    --apricot: #d88563;
+    --apricot-soft: #faeae2;
+  }
+
+  body {
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+  }
+}
+
+/* Gentle warm scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 110, 100, 0.22);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 110, 100, 0.38);
+}
+
+/* Warm markdown spacing inside Youning's bubble */
+.youning-prose p + p {
+  margin-top: 0.75rem;
+}
+
+.youning-prose ul,
+.youning-prose ol {
+  margin-top: 0.5rem;
+  margin-bottom: 0.5rem;
+  padding-left: 1.25rem;
+}
+
+.youning-prose ul {
+  list-style-type: disc;
+}
+
+.youning-prose ol {
+  list-style-type: decimal;
+}
+
+.youning-prose li + li {
+  margin-top: 0.25rem;
+}
+
+.youning-prose strong {
+  color: #241f1b;
+  font-weight: 600;
+}
+
+@keyframes gentle-breathe {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+.animate-breathe {
+  animation: gentle-breathe 1.8s ease-in-out infinite;
+}
