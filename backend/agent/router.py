@@ -1,26 +1,97 @@
-"""Lightweight pre-turn router: safety screening + dialogue mode + mood state."""
-from dataclasses import dataclass
+"""Lightweight pre-turn router: safety screening + Pydantic-validated dialogue mode & mood state."""
 import json
-from typing import Optional
+import re
+from typing import Any, Literal, Optional
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from .llm_client import LLMClient, LLMError
 from .safety import detect_crisis_rules
+from .tracing import trace_span
 
 
 VALID_RISKS = ("none", "watch", "crisis")
 VALID_MODES = ("empathy", "unpack", "decide", "daily", "crisis_care")
 VALID_MOODS = ("warm", "lively", "thoughtful", "gentle_concern", "listening")
 
+RiskLevel = Literal["none", "watch", "crisis"]
+DialogueMode = Literal["empathy", "unpack", "decide", "daily", "crisis_care"]
+MoodTag = Literal["warm", "lively", "thoughtful", "gentle_concern", "listening"]
 
-@dataclass
-class RouteDecision:
-    risk_level: str = "none"
-    mode: str = "empathy"
-    user_emotion: str = "neutral"
-    mood_tag: str = "warm"
+
+_PURE_GREETING_CLAUSE_RE = re.compile(
+    r"^(?:"
+    r"(?:你好|您好|哈喽|嗨|hello|hi|hey|早安|早上好|中午好|下午好|晚上好|晚安|在吗|在不在|初次见面|很高兴认识你)"
+    r"|(?:(?:咱们|我们)?先认识一下|认识一下|交个朋友)"
+    r"|(?:你叫什么(?:名字)?|怎么称呼你|你是谁|介绍一下你自己|能自我介绍一下吗|可以认识一下吗)"
+    r")(?:呀|啊|呢|嘛|哦|吧|啦|哈)*$",
+    re.IGNORECASE,
+)
+
+
+def is_pure_intro_or_greeting(user_text: str) -> bool:
+    """Return True only when the entire message is pure small-talk greeting / asking Youning's name."""
+    text = (user_text or "").strip()
+    if not text or len(text) > 36:
+        return False
+    clauses = [c.strip() for c in re.split(r"[，,。\.！!？?；;~～\s]+", text) if c.strip()]
+    if not clauses or len(clauses) > 3:
+        return False
+    return all(_PURE_GREETING_CLAUSE_RE.match(clause) is not None for clause in clauses)
+
+
+class RouteDecision(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    risk_level: RiskLevel = "none"
+    mode: DialogueMode = "empathy"
+    user_emotion: str = "平静"
+    mood_tag: MoodTag = "warm"
     need_memory: bool = True
     suggest_choice_card: bool = False
     choice_card_intent: str = ""
     rule_triggered: bool = False
+
+    @field_validator("risk_level", mode="before")
+    @classmethod
+    def _coerce_risk(cls, value: Any) -> str:
+        return value if value in VALID_RISKS else "none"
+
+    @field_validator("mode", mode="before")
+    @classmethod
+    def _coerce_mode(cls, value: Any) -> str:
+        return value if value in VALID_MODES else "empathy"
+
+    @field_validator("mood_tag", mode="before")
+    @classmethod
+    def _coerce_mood(cls, value: Any) -> str:
+        return value if value in VALID_MOODS else "warm"
+
+    @field_validator("user_emotion", mode="before")
+    @classmethod
+    def _coerce_emotion(cls, value: Any) -> str:
+        cleaned = str(value or "").strip()[:32]
+        return cleaned or "平静"
+
+    @field_validator("choice_card_intent", mode="before")
+    @classmethod
+    def _coerce_card_intent(cls, value: Any) -> str:
+        return str(value or "").strip()[:120]
+
+    @model_validator(mode="after")
+    def _enforce_invariants(self) -> "RouteDecision":
+        if self.risk_level == "crisis":
+            self.mode = "crisis_care"
+            self.mood_tag = "gentle_concern"
+            self.need_memory = False
+            self.suggest_choice_card = False
+            self.choice_card_intent = ""
+            if self.user_emotion == "平静":
+                self.user_emotion = "危机情绪"
+        elif self.mode == "crisis_care":
+            self.mode = "empathy"
+
+        if not self.suggest_choice_card:
+            self.choice_card_intent = ""
+        return self
 
     def to_meta(self, message_id: str) -> dict:
         return {
@@ -53,13 +124,17 @@ ROUTER_SYSTEM_PROMPT = """你是成长陪伴 Agent「Youning」的前置状态�
    - "empathy": 用户正在情绪宣泄、委屈、难过、崩溃或刚受挫，此时最需要被接住和倾听，不急着给方案。
    - "unpack": 用户情绪相对平稳，正在反复内耗、自责或理不清思绪，适合温和梳理事实与想法。
    - "decide": 用户明确面临选择/抉择（如选专业、考研vs就业、人际摊牌、行动计划）并希望理出方向。
-   - "daily": 分享开心事、轻松闲聊、日常打招呼、讨论书影观点。
+   - "daily": 分享开心事、轻松闲聊、初次打招呼/互相认识、讨论书影观点。
 3. mood_tag:
    - crisis_care / watch -> "gentle_concern"
    - empathy -> "listening" 或 "gentle_concern"
    - unpack / decide -> "thoughtful" 或 "warm"
    - daily -> "lively" 或 "warm"
-4. suggest_choice_card:
+4. need_memory:
+   - 设为 false：纯打招呼、初次破冰认识（如“你好”“先认识一下吧，你叫什么名字呀”）、寒暄、早安晚安，或与用户个人过往背景无关的轻松闲聊。
+   - 设为 true：涉及个人近况、情绪困扰、学业/科研/工作/人际具体话题、抉择对比，或明显延续过往经历的倾诉。
+   - crisis 时必须为 false。
+5. suggest_choice_card:
    - 克制使用！只有当弹出 2~3 个小胶囊选项能明显减轻用户打字负担、帮助确认下一步聊法（如刚表达混乱时确认“想先吐槽还是先梳理”，或抉择时确认“最卡的点是什么”）时设为 true；日常短闲聊或已经明确聊开时设为 false。crisis 时必须为 false。"""
 
 
@@ -69,76 +144,84 @@ def route_turn(
     llm_client: Optional[LLMClient],
 ) -> RouteDecision:
     """Classify safety risk, dialogue mode, user emotion, and mood tag."""
-    is_crisis, _ = detect_crisis_rules(user_text)
-    if is_crisis:
-        return RouteDecision(
-            risk_level="crisis",
-            mode="crisis_care",
-            user_emotion="极度痛苦/危机",
-            mood_tag="gentle_concern",
-            need_memory=False,
-            suggest_choice_card=False,
-            rule_triggered=True,
-        )
+    with trace_span(
+        "youning.route_turn",
+        run_type="chain",
+        inputs={"user_text": user_text, "history_len": len(recent_history)},
+    ) as run:
+        is_crisis, matched = detect_crisis_rules(user_text)
+        if is_crisis:
+            decision = RouteDecision(
+                risk_level="crisis",
+                mode="crisis_care",
+                user_emotion="极度痛苦/危机",
+                mood_tag="gentle_concern",
+                need_memory=False,
+                suggest_choice_card=False,
+                rule_triggered=True,
+            )
+            run.end(outputs={**decision.model_dump(), "matched_rules": matched})
+            return decision
 
-    if llm_client is None:
-        return _heuristic_fallback(user_text)
+        if llm_client is None:
+            decision = _heuristic_fallback(user_text)
+            run.end(outputs=decision.model_dump())
+            return decision
 
-    compact_history = [
-        {"role": m["role"], "content": (m.get("content") or "")[:240]}
-        for m in recent_history[-4:]
-    ]
-    router_messages = [
-        {"role": "system", "content": ROUTER_SYSTEM_PROMPT},
-        {
-            "role": "user",
-            "content": json.dumps(
-                {"recent_history": compact_history, "latest_user_message": user_text},
-                ensure_ascii=False,
-            ),
-        },
-    ]
+        compact_history = [
+            {"role": m["role"], "content": (m.get("content") or "")[:240]}
+            for m in recent_history[-4:]
+        ]
+        router_messages = [
+            {"role": "system", "content": ROUTER_SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": json.dumps(
+                    {"recent_history": compact_history, "latest_user_message": user_text},
+                    ensure_ascii=False,
+                ),
+            },
+        ]
 
-    try:
-        raw = llm_client.chat_json(router_messages, use_router_model=True)
-    except LLMError:
-        return _heuristic_fallback(user_text)
+        try:
+            if hasattr(llm_client, "chat_structured"):
+                decision = llm_client.chat_structured(
+                    router_messages,
+                    RouteDecision,
+                    use_router_model=True,
+                )
+            else:
+                raw = llm_client.chat_json(router_messages, use_router_model=True)
+                decision = RouteDecision.model_validate(raw)
+        except LLMError:
+            decision = _heuristic_fallback(user_text)
+            run.end(outputs={**decision.model_dump(), "fallback": True})
+            return decision
 
-    risk = raw.get("risk_level") if raw.get("risk_level") in VALID_RISKS else "none"
-    if risk == "crisis":
-        return RouteDecision(
-            risk_level="crisis",
-            mode="crisis_care",
-            user_emotion=str(raw.get("user_emotion") or "危机情绪")[:32],
-            mood_tag="gentle_concern",
-            need_memory=False,
-            suggest_choice_card=False,
-            rule_triggered=False,
-        )
+        decision.rule_triggered = False
 
-    mode = raw.get("mode") if raw.get("mode") in VALID_MODES else "empathy"
-    if mode == "crisis_care":
-        mode = "empathy"
-    mood_tag = raw.get("mood_tag") if raw.get("mood_tag") in VALID_MOODS else "warm"
-    user_emotion = str(raw.get("user_emotion") or "平静").strip()[:32] or "平静"
-    need_memory = bool(raw.get("need_memory", True))
-    suggest_card = bool(raw.get("suggest_choice_card", False))
-    card_intent = str(raw.get("choice_card_intent") or "").strip()[:120] if suggest_card else ""
+        # Deterministic guard: pure greeting / intro should not pull in static background or memories.
+        if decision.risk_level == "none" and is_pure_intro_or_greeting(user_text):
+            decision.mode = "daily"
+            decision.need_memory = False
+            decision.suggest_choice_card = False
+            decision.choice_card_intent = ""
 
-    return RouteDecision(
-        risk_level=risk,
-        mode=mode,
-        user_emotion=user_emotion,
-        mood_tag=mood_tag,
-        need_memory=need_memory,
-        suggest_choice_card=suggest_card,
-        choice_card_intent=card_intent,
-        rule_triggered=False,
-    )
+        run.end(outputs=decision.model_dump())
+        return decision
 
 
 def _heuristic_fallback(user_text: str) -> RouteDecision:
     text = (user_text or "").strip()
+    if is_pure_intro_or_greeting(text):
+        return RouteDecision(
+            risk_level="none",
+            mode="daily",
+            user_emotion="轻松",
+            mood_tag="lively",
+            need_memory=False,
+            suggest_choice_card=False,
+        )
     if any(k in text for k in ("纠结", "选专业", "考研", "考公", "工作", "决定", "怎么选", "要不要")):
         return RouteDecision(
             risk_level="none",

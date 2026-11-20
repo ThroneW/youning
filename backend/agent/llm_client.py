@@ -1,9 +1,13 @@
-"""OpenAI-compatible LLM & Embedding client abstraction (Chat Completions protocol)."""
+"""OpenAI-compatible LLM & Embedding client abstraction (Chat Completions + Pydantic + LangSmith)."""
 from dataclasses import dataclass
 import json
 import re
-from typing import Iterator, Optional
+from typing import Iterator, Optional, TypeVar
 from openai import OpenAI
+from pydantic import BaseModel, ValidationError
+from .tracing import wrap_openai_client
+
+TModel = TypeVar("TModel", bound=BaseModel)
 
 
 class LLMError(RuntimeError):
@@ -52,11 +56,13 @@ class LLMClient:
         router_spec: Optional[ModelSpec] = None,
         embedding_spec: Optional[ModelSpec] = None,
         embedding_dim: int = 1024,
+        tracing_enabled: bool = False,
     ):
         self.chat_spec = chat_spec
         self.router_spec = router_spec or chat_spec
         self.embedding_spec = embedding_spec
         self.embedding_dim = embedding_dim
+        self.tracing_enabled = tracing_enabled
 
     @classmethod
     def from_app_config(cls, config: dict) -> "LLMClient":
@@ -85,6 +91,7 @@ class LLMClient:
             router_spec=router_spec,
             embedding_spec=embedding_spec,
             embedding_dim=config["EMBEDDING_DIM"],
+            tracing_enabled=bool(config.get("LANGSMITH_TRACING", False)),
         )
 
     def _build_client(self, spec: ModelSpec, label: str) -> OpenAI:
@@ -92,10 +99,15 @@ class LLMClient:
             raise LLMConfigError(
                 f"尚未配置 {label} API Key，请在项目根目录 .env 中填写有效的密钥后重试。"
             )
-        return OpenAI(
+        client = OpenAI(
             base_url=spec.base_url,
             api_key=spec.api_key,
             timeout=spec.timeout,
+        )
+        return wrap_openai_client(
+            client,
+            enabled=self.tracing_enabled,
+            chat_name=f"{label}:{spec.model_name}",
         )
 
     def chat_json(
@@ -121,6 +133,25 @@ class LLMClient:
             raise
         except Exception as exc:
             raise LLMError(f"JSON 模型调用失败: {exc}") from exc
+
+    def chat_structured(
+        self,
+        messages: list[dict],
+        response_model: type[TModel],
+        *,
+        use_router_model: bool = True,
+        temperature: Optional[float] = None,
+    ) -> TModel:
+        """Call chat_json and validate the payload against a Pydantic v2 BaseModel."""
+        raw = self.chat_json(
+            messages,
+            use_router_model=use_router_model,
+            temperature=temperature,
+        )
+        try:
+            return response_model.model_validate(raw)
+        except ValidationError as exc:
+            raise LLMError(f"结构化输出校验失败 ({response_model.__name__}): {exc}") from exc
 
     def chat_stream(
         self,
@@ -163,7 +194,10 @@ class LLMClient:
                 "input": text,
                 "encoding_format": "float",
             }
-            if "text-embedding-v3" in self.embedding_spec.model_name or "text-embedding-v4" in self.embedding_spec.model_name:
+            if (
+                "text-embedding-v3" in self.embedding_spec.model_name
+                or "text-embedding-v4" in self.embedding_spec.model_name
+            ):
                 kwargs["dimensions"] = self.embedding_dim
             response = client.embeddings.create(**kwargs)
             return list(response.data[0].embedding)

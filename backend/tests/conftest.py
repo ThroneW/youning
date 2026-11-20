@@ -11,6 +11,8 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 os.environ["YOUNING_SKIP_DEFAULT_APP"] = "1"
+os.environ["LANGSMITH_TRACING"] = "false"
+os.environ["LANGCHAIN_TRACING_V2"] = "false"
 
 from agent.llm_client import LLMError  # noqa: E402
 from app import create_app  # noqa: E402
@@ -39,6 +41,9 @@ class FakeLLMClient:
 
     def chat_json(self, messages, *, use_router_model=True, temperature=None):
         return dict(self.router_response)
+
+    def chat_structured(self, messages, response_model, *, use_router_model=True, temperature=None):
+        return response_model.model_validate(self.chat_json(messages, use_router_model=use_router_model, temperature=temperature))
 
     def chat_stream(self, messages, *, temperature=None, tools=None):
         self.chat_calls += 1

@@ -15,6 +15,7 @@ from .prompt_builder import build_chat_messages
 from .router import RouteDecision, route_turn
 from .safety import CRISIS_FALLBACK_TEXT, CRISIS_UI_CARD
 from .stream_parser import StreamCardParser
+from .tracing import trace_span
 
 
 def sse_event(event: str, payload: dict) -> str:
@@ -80,202 +81,240 @@ def _generate_and_persist_reply(
     max_history: int,
     max_drain_seconds: float = 12.0,
 ) -> Iterator[str]:
-    history = _load_recent_history(
-        conversation.id,
-        exclude_ids={user_msg.id, assistant_msg.id},
-        max_messages=max_history,
-    )
+    with trace_span(
+        "youning.chat_turn",
+        run_type="chain",
+        inputs={
+            "conversation_id": str(conversation.id),
+            "user_message": user_msg.content,
+        },
+        metadata={
+            "user_id": str(conversation.user_id),
+            "persona_slug": conversation.persona.slug if conversation.persona else "youning",
+        },
+    ) as turn_run:
+        history = _load_recent_history(
+            conversation.id,
+            exclude_ids={user_msg.id, assistant_msg.id},
+            max_messages=max_history,
+        )
 
-    decision: RouteDecision = route_turn(user_msg.content, history, llm_client)
+        decision: RouteDecision = route_turn(user_msg.content, history, llm_client)
 
-    assistant_msg.mode = decision.mode
-    assistant_msg.mood_tag = decision.mood_tag
-    assistant_msg.user_emotion = decision.user_emotion
-    assistant_msg.risk_level = decision.risk_level
-    user_msg.user_emotion = decision.user_emotion
-    user_msg.risk_level = decision.risk_level
-    db.session.commit()
+        assistant_msg.mode = decision.mode
+        assistant_msg.mood_tag = decision.mood_tag
+        assistant_msg.user_emotion = decision.user_emotion
+        assistant_msg.risk_level = decision.risk_level
+        user_msg.user_emotion = decision.user_emotion
+        user_msg.risk_level = decision.risk_level
+        db.session.commit()
 
-    yield sse_event("meta", decision.to_meta(str(assistant_msg.id)))
+        turn_run.metadata["mode"] = decision.mode
+        turn_run.metadata["risk_level"] = decision.risk_level
+        turn_run.metadata["need_memory"] = decision.need_memory
 
-    memories: list[dict] = []
-    if decision.need_memory and decision.risk_level != "crisis":
-        memories = retrieve_relevant_memories(conversation.user_id, limit=5)
+        yield sse_event("meta", decision.to_meta(str(assistant_msg.id)))
 
-    persona_prompt = (
-        conversation.persona.system_prompt
-        if conversation.persona
-        else "你是 Youning（柚宁），带着夏天的清凉与晚霞的宁静，温暖治愈、有活力且有思想深度的女性成长伙伴。"
-    )
-    prompt_messages = build_chat_messages(
-        persona_system_prompt=persona_prompt,
-        decision=decision,
-        profile=profile.to_dict() if profile else None,
-        running_summary=conversation.running_summary or "",
-        memories=memories,
-        history=history,
-        user_text=user_msg.content,
-        max_history=max_history,
-    )
+        memories: list[dict] = []
+        if decision.need_memory and decision.risk_level != "crisis":
+            memories = retrieve_relevant_memories(conversation.user_id, limit=5)
 
-    parser = StreamCardParser()
-    stream_iter: Optional[Iterator[str]] = None
-    finished_normally = False
+        persona_prompt = (
+            conversation.persona.system_prompt
+            if conversation.persona
+            else "你是 Youning（柚宁），带着夏天的清凉与晚霞的宁静，温暖治愈、有活力且有思想深度的女性成长伙伴。"
+        )
+        prompt_messages = build_chat_messages(
+            persona_system_prompt=persona_prompt,
+            decision=decision,
+            profile=profile.to_dict() if profile else None,
+            running_summary=conversation.running_summary or "",
+            memories=memories,
+            history=history,
+            user_text=user_msg.content,
+            max_history=max_history,
+        )
 
-    try:
-        stream_iter = llm_client.chat_stream(prompt_messages)
-        for chunk in stream_iter:
-            prose_delta = parser.feed(chunk)
-            if prose_delta:
-                yield sse_event("delta", {"text": prose_delta})
+        parser = StreamCardParser()
+        stream_iter: Optional[Iterator[str]] = None
+        finished_normally = False
 
-        trailing, parsed_card = parser.finalize()
-        if trailing:
-            yield sse_event("delta", {"text": trailing})
+        try:
+            stream_iter = llm_client.chat_stream(prompt_messages)
+            for chunk in stream_iter:
+                prose_delta = parser.feed(chunk)
+                if prose_delta:
+                    yield sse_event("delta", {"text": prose_delta})
 
-        final_text = parser.full_prose
-        final_card = CRISIS_UI_CARD if decision.risk_level == "crisis" else parsed_card
+            trailing, parsed_card = parser.finalize()
+            if trailing:
+                yield sse_event("delta", {"text": trailing})
 
-        if not final_text:
-            if decision.risk_level == "crisis":
+            final_text = parser.full_prose
+            final_card = CRISIS_UI_CARD if decision.risk_level == "crisis" else parsed_card
+
+            if not final_text:
+                if decision.risk_level == "crisis":
+                    final_text = CRISIS_FALLBACK_TEXT
+                    yield sse_event("delta", {"text": final_text})
+                else:
+                    assistant_msg.status = "interrupted"
+                    db.session.commit()
+                    finished_normally = True
+                    turn_run.end(outputs={"status": "interrupted", "code": "EMPTY_RESPONSE"})
+                    yield sse_event(
+                        "error",
+                        {
+                            "message_id": str(assistant_msg.id),
+                            "code": "EMPTY_RESPONSE",
+                            "message": "刚才信号好像走神了一下，你可以点“重说一遍”。",
+                        },
+                    )
+                    return
+
+            assistant_msg.content = final_text
+            assistant_msg.ui_payload = final_card
+            assistant_msg.status = "completed"
+            conversation.last_message_at = utcnow()
+            db.session.commit()
+            finished_normally = True
+
+            turn_run.end(
+                outputs={
+                    "reply": final_text,
+                    "status": "completed",
+                    "mode": decision.mode,
+                    "risk_level": decision.risk_level,
+                    "has_ui_card": final_card is not None,
+                }
+            )
+
+            if final_card:
+                yield sse_event("ui_card", final_card)
+
+            yield sse_event(
+                "done",
+                {
+                    "message_id": str(assistant_msg.id),
+                    "conversation_id": str(conversation.id),
+                    "conversation_title": conversation.title,
+                    "status": "completed",
+                    "mode": decision.mode,
+                    "mood_tag": decision.mood_tag,
+                    "risk_level": decision.risk_level,
+                },
+            )
+
+        except GeneratorExit:
+            if finished_normally:
+                raise
+            # Client disconnected mid-stream: drain remaining short reply so refresh shows complete message.
+            deadline = time.monotonic() + max_drain_seconds
+            completed = False
+            if stream_iter is not None:
+                try:
+                    for chunk in stream_iter:
+                        parser.feed(chunk)
+                        if time.monotonic() > deadline:
+                            break
+                    else:
+                        completed = True
+                    parser.finalize()
+                except Exception:
+                    completed = False
+
+            final_text = parser.full_prose
+            final_card = CRISIS_UI_CARD if decision.risk_level == "crisis" else parser.ui_card
+            if decision.risk_level == "crisis" and not final_text:
                 final_text = CRISIS_FALLBACK_TEXT
-                yield sse_event("delta", {"text": final_text})
-            else:
-                assistant_msg.status = "interrupted"
+                completed = True
+
+            assistant_msg.content = final_text
+            assistant_msg.ui_payload = final_card
+            assistant_msg.status = "completed" if (completed and final_text) else "interrupted"
+            conversation.last_message_at = utcnow()
+            try:
                 db.session.commit()
-                finished_normally = True
+            except Exception:
+                db.session.rollback()
+            turn_run.end(
+                outputs={
+                    "reply": final_text,
+                    "status": assistant_msg.status,
+                    "disconnected": True,
+                }
+            )
+            raise
+
+        except LLMConfigError as exc:
+            if decision.risk_level == "crisis":
+                assistant_msg.content = CRISIS_FALLBACK_TEXT
+                assistant_msg.ui_payload = CRISIS_UI_CARD
+                assistant_msg.status = "completed"
+                conversation.last_message_at = utcnow()
+                db.session.commit()
+                turn_run.end(outputs={"reply": CRISIS_FALLBACK_TEXT, "status": "completed", "fallback": True})
+                yield sse_event("delta", {"text": CRISIS_FALLBACK_TEXT})
+                yield sse_event("ui_card", CRISIS_UI_CARD)
                 yield sse_event(
-                    "error",
+                    "done",
                     {
                         "message_id": str(assistant_msg.id),
-                        "code": "EMPTY_RESPONSE",
-                        "message": "刚才信号好像走神了一下，你可以点“重说一遍”。",
+                        "status": "completed",
+                        "risk_level": "crisis",
                     },
                 )
                 return
 
-        assistant_msg.content = final_text
-        assistant_msg.ui_payload = final_card
-        assistant_msg.status = "completed"
-        conversation.last_message_at = utcnow()
-        db.session.commit()
-        finished_normally = True
-
-        if final_card:
-            yield sse_event("ui_card", final_card)
-
-        yield sse_event(
-            "done",
-            {
-                "message_id": str(assistant_msg.id),
-                "conversation_id": str(conversation.id),
-                "conversation_title": conversation.title,
-                "status": "completed",
-                "mode": decision.mode,
-                "mood_tag": decision.mood_tag,
-                "risk_level": decision.risk_level,
-            },
-        )
-
-    except GeneratorExit:
-        if finished_normally:
-            raise
-        # Client disconnected mid-stream: drain remaining short reply so refresh shows complete message.
-        deadline = time.monotonic() + max_drain_seconds
-        completed = False
-        if stream_iter is not None:
-            try:
-                for chunk in stream_iter:
-                    parser.feed(chunk)
-                    if time.monotonic() > deadline:
-                        break
-                else:
-                    completed = True
-                parser.finalize()
-            except Exception:
-                completed = False
-
-        final_text = parser.full_prose
-        final_card = CRISIS_UI_CARD if decision.risk_level == "crisis" else parser.ui_card
-        if decision.risk_level == "crisis" and not final_text:
-            final_text = CRISIS_FALLBACK_TEXT
-            completed = True
-
-        assistant_msg.content = final_text
-        assistant_msg.ui_payload = final_card
-        assistant_msg.status = "completed" if (completed and final_text) else "interrupted"
-        conversation.last_message_at = utcnow()
-        try:
+            assistant_msg.content = parser.full_prose
+            assistant_msg.status = "interrupted"
             db.session.commit()
-        except Exception:
-            db.session.rollback()
-        raise
-
-    except LLMConfigError as exc:
-        if decision.risk_level == "crisis":
-            assistant_msg.content = CRISIS_FALLBACK_TEXT
-            assistant_msg.ui_payload = CRISIS_UI_CARD
-            assistant_msg.status = "completed"
-            conversation.last_message_at = utcnow()
-            db.session.commit()
-            yield sse_event("delta", {"text": CRISIS_FALLBACK_TEXT})
-            yield sse_event("ui_card", CRISIS_UI_CARD)
+            turn_run.end(outputs={"status": "interrupted", "code": "LLM_NOT_CONFIGURED"})
             yield sse_event(
-                "done",
+                "error",
                 {
                     "message_id": str(assistant_msg.id),
-                    "status": "completed",
-                    "risk_level": "crisis",
+                    "code": "LLM_NOT_CONFIGURED",
+                    "message": str(exc),
                 },
             )
-            return
 
-        assistant_msg.content = parser.full_prose
-        assistant_msg.status = "interrupted"
-        db.session.commit()
-        yield sse_event(
-            "error",
-            {
-                "message_id": str(assistant_msg.id),
-                "code": "LLM_NOT_CONFIGURED",
-                "message": str(exc),
-            },
-        )
+        except LLMError as exc:
+            current_app.logger.warning("LLM stream error: %s", exc)
+            if decision.risk_level == "crisis":
+                fallback = parser.full_prose or CRISIS_FALLBACK_TEXT
+                assistant_msg.content = fallback
+                assistant_msg.ui_payload = CRISIS_UI_CARD
+                assistant_msg.status = "completed"
+                conversation.last_message_at = utcnow()
+                db.session.commit()
+                turn_run.end(outputs={"reply": fallback, "status": "completed", "fallback": True})
+                if not parser.full_prose:
+                    yield sse_event("delta", {"text": fallback})
+                yield sse_event("ui_card", CRISIS_UI_CARD)
+                yield sse_event(
+                    "done",
+                    {
+                        "message_id": str(assistant_msg.id),
+                        "status": "completed",
+                        "risk_level": "crisis",
+                    },
+                )
+                return
 
-    except LLMError as exc:
-        current_app.logger.warning("LLM stream error: %s", exc)
-        if decision.risk_level == "crisis":
-            fallback = parser.full_prose or CRISIS_FALLBACK_TEXT
-            assistant_msg.content = fallback
-            assistant_msg.ui_payload = CRISIS_UI_CARD
-            assistant_msg.status = "completed"
+            assistant_msg.content = parser.full_prose
+            assistant_msg.status = "interrupted"
             conversation.last_message_at = utcnow()
             db.session.commit()
-            if not parser.full_prose:
-                yield sse_event("delta", {"text": fallback})
-            yield sse_event("ui_card", CRISIS_UI_CARD)
+            turn_run.end(outputs={"status": "interrupted", "code": "UPSTREAM_STREAM_ERROR"})
             yield sse_event(
-                "done",
+                "error",
                 {
                     "message_id": str(assistant_msg.id),
-                    "status": "completed",
-                    "risk_level": "crisis",
+                    "code": "UPSTREAM_STREAM_ERROR",
+                    "message": "网络稍微卡了一下，刚刚说到一半的内容已经帮你留着了，可以点“重说一遍”。",
                 },
             )
-            return
-
-        assistant_msg.content = parser.full_prose
-        assistant_msg.status = "interrupted"
-        conversation.last_message_at = utcnow()
-        db.session.commit()
-        yield sse_event(
-            "error",
-            {
-                "message_id": str(assistant_msg.id),
-                "code": "UPSTREAM_STREAM_ERROR",
-                "message": "网络稍微卡了一下，刚刚说到一半的内容已经帮你留着了，可以点“重说一遍”。",
-            },
-        )
 
 
 def stream_chat_turn(

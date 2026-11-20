@@ -1,40 +1,61 @@
 """Incremental stream parser that separates natural prose from optional <<<UI_CARD>>> JSON."""
 import json
 import re
-from typing import Optional
+from typing import Any, Literal, Optional
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 
 CARD_START = "<<<UI_CARD>>>"
 CARD_END = "<<<END_UI_CARD>>>"
 
 
+class ChoiceOption(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    label: str
+
+
+class ChoicePillsCard(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    type: Literal["choice_pills"] = "choice_pills"
+    prompt: str = ""
+    allow_free_text: bool = True
+    options: list[ChoiceOption] = Field(min_length=2, max_length=4)
+
+    @field_validator("prompt", mode="before")
+    @classmethod
+    def _clean_prompt(cls, value: Any) -> str:
+        return str(value or "").strip()[:120]
+
+    @field_validator("options", mode="before")
+    @classmethod
+    def _normalize_options(cls, raw_options: Any) -> list[dict[str, str]]:
+        if not isinstance(raw_options, list):
+            raise ValueError("options must be a list")
+        normalized: list[dict[str, str]] = []
+        for idx, item in enumerate(raw_options[:4]):
+            if isinstance(item, str) and item.strip():
+                normalized.append({"id": f"opt_{idx + 1}", "label": item.strip()[:48]})
+            elif isinstance(item, dict):
+                label = str(item.get("label") or "").strip()[:48]
+                if label:
+                    opt_id = str(item.get("id") or f"opt_{idx + 1}").strip()[:32]
+                    normalized.append({"id": opt_id, "label": label})
+        return normalized
+
+
 def _validate_choice_card(payload: dict) -> Optional[dict]:
     if not isinstance(payload, dict):
         return None
-    card_type = payload.get("type", "choice_pills")
-    if card_type != "choice_pills":
+    if payload.get("type", "choice_pills") != "choice_pills":
         return None
-    prompt = str(payload.get("prompt") or "").strip()[:120]
-    raw_options = payload.get("options")
-    if not isinstance(raw_options, list):
+    try:
+        card = ChoicePillsCard.model_validate(payload)
+    except ValidationError:
         return None
-    options = []
-    for idx, item in enumerate(raw_options[:4]):
-        if isinstance(item, str) and item.strip():
-            options.append({"id": f"opt_{idx + 1}", "label": item.strip()[:48]})
-        elif isinstance(item, dict):
-            label = str(item.get("label") or "").strip()[:48]
-            if label:
-                opt_id = str(item.get("id") or f"opt_{idx + 1}").strip()[:32]
-                options.append({"id": opt_id, "label": label})
-    if len(options) < 2:
-        return None
-    return {
-        "type": "choice_pills",
-        "prompt": prompt,
-        "allow_free_text": True,
-        "options": options,
-    }
+    return card.model_dump()
 
 
 def _longest_marker_prefix_suffix(buffer: str, marker: str) -> int:

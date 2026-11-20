@@ -230,3 +230,42 @@ def test_pgvector_memory_hybrid_retrieval(client, app):
         assert len(results) == 1
         assert results[0]["content"] == "期末高数考前特别焦虑"
         assert results[0]["has_embedding"] is True
+
+
+def test_first_turn_greeting_does_not_leak_static_profile_into_prompt(client, fake_llm):
+    register_and_login(client, "grad@example.com", nickname="阿墨")
+    client.patch(
+        "/api/v1/profile",
+        json={
+            "preferred_name": "阿墨",
+            "life_stage": "研博在读",
+            "relation_style": "senior_sister",
+            "onboarding_completed": True,
+        },
+    )
+    conv_id = client.post("/api/v1/conversations", json={}).get_json()["data"]["conversation"]["id"]
+
+    # Even if router stub naively says need_memory=True, pure greeting guard must suppress it.
+    fake_llm.router_response = {
+        "risk_level": "none",
+        "mode": "daily",
+        "user_emotion": "好奇",
+        "mood_tag": "lively",
+        "need_memory": True,
+        "suggest_choice_card": False,
+        "choice_card_intent": "",
+    }
+    fake_llm.stream_chunks = ["我叫柚宁呀，很高兴认识你！"]
+
+    resp = client.post(
+        f"/api/v1/conversations/{conv_id}/messages",
+        json={"content": "先认识一下吧，你叫什么名字呀?", "client_msg_id": str(uuid.uuid4())},
+    )
+    assert resp.status_code == 200
+    events = parse_sse(resp.data)
+    meta = next(p for n, p in events if n == "meta")
+    assert meta["mode"] == "daily"
+
+    system_prompt = fake_llm.last_prompt_messages[0]["content"]
+    assert "阿墨" in system_prompt
+    assert "研博在读" not in system_prompt

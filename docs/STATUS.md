@@ -1,7 +1,21 @@
 # Youning（柚宁）项目进度与交接记录
 
-> 最后更新：2026-11-19  
-> 当前阶段：**Milestone 1 已完成并验证通过** → 等待用户填入 DeepSeek API Key 体验调优，随后进入 **Milestone 2**。
+> 最后更新：2026-11-20  
+> 当前阶段：**Milestone 1 已完成 + 底座轻量升级与首轮破冰体验调优完成** → 体验验证中，随后进入 **Milestone 2**。
+
+---
+
+## 最新迭代记录（2026-11-20）：原生底座升级 + 消除“被翻资料感”
+
+- **消除初次破冰“被翻档案感”**（双层保险）：
+  - `backend/agent/prompt_builder.py`：明确区隔「称呼约定」「静默背景档案（严禁在用户聊天未提及前点破或据此脑补日常）」「过往聊过的记忆」，并收紧 `daily` 模式破冰自然度；当 `mode == "daily"` 且 `need_memory == False` 时，工程层直接不注入 `life_stage / core_topics / key_people / goals`。
+  - `backend/agent/router.py`：补充 `need_memory` 路由标准并加入 `is_pure_intro_or_greeting` 确定性兜底，确保纯打招呼/问名字不会误触发背景或记忆注入。
+- **底座升级（官方 `openai` SDK + `pydantic` v2 + `@tool` + 可开关 `langsmith`）**：
+  - `backend/agent/llm_client.py`：新增泛型 `chat_structured(messages, response_model)`；按需对官方 `OpenAI` 客户端套 `wrap_openai`。
+  - `backend/agent/tools/registry.py`：新增 Pydantic 驱动的 `@tool` 装饰器，支持自动生成 OpenAI Schema、隐藏并自动注入服务端 `ToolContext`（保护 `user_id`）、执行期 `allowed_modes` 门控与 LangSmith `tool` 节点上报。
+  - `backend/agent/router.py` & `backend/agent/stream_parser.py`：`RouteDecision` 与 `ChoicePillsCard` 升级为 Pydantic v2 模型。
+  - `backend/agent/tracing.py` + `orchestrator.py` + `memory.py`：接入可一键开关的 LangSmith 链路追踪（`.env` 中 `LANGSMITH_TRACING=false` 默认关闭，pytest/TESTING 强制禁用）。
+- **验证状态**：`cd backend && ../.venv/bin/pytest -v` **17/17 通过**（含 20/20 安全红线用例、首轮破冰防泄露端到端测试、`@tool` 与 `chat_structured` 单测）。
 
 ---
 

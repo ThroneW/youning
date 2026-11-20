@@ -81,6 +81,16 @@ def load_app_config(testing: bool = False) -> dict:
     chat_base_url = _env("CHAT_MODEL_BASE_URL", "https://api.deepseek.com")
     chat_api_key = _env("CHAT_MODEL_API_KEY", "")
     chat_model_name = _env("CHAT_MODEL_NAME", "deepseek-chat")
+    langsmith_api_key = _env("LANGSMITH_API_KEY", _env("LANGCHAIN_API_KEY", ""))
+    langsmith_enabled = (
+        False
+        if testing
+        else (
+            (_env_bool("LANGSMITH_TRACING", False) or _env_bool("LANGCHAIN_TRACING_V2", False))
+            and bool(langsmith_api_key)
+            and not langsmith_api_key.startswith(("your-", "lsv2_your"))
+        )
+    )
 
     return {
         "DEBUG": _env_bool("DEBUG", False),
@@ -120,6 +130,14 @@ def load_app_config(testing: bool = False) -> dict:
         "EMBEDDING_MODEL_API_KEY": _env("EMBEDDING_MODEL_API_KEY", ""),
         "EMBEDDING_MODEL_NAME": _env("EMBEDDING_MODEL_NAME", "text-embedding-v4"),
         "EMBEDDING_DIM": _env_int("EMBEDDING_DIM", 1024),
+        # Optional LangSmith observability (off by default; always disabled in TESTING)
+        "LANGSMITH_TRACING": langsmith_enabled,
+        "LANGSMITH_API_KEY": langsmith_api_key,
+        "LANGSMITH_PROJECT": _env("LANGSMITH_PROJECT", _env("LANGCHAIN_PROJECT", "youning-dev")),
+        "LANGSMITH_ENDPOINT": _env(
+            "LANGSMITH_ENDPOINT",
+            _env("LANGCHAIN_ENDPOINT", "https://api.smith.langchain.com"),
+        ),
         # Conversation & timeouts
         "SHORT_TERM_MAX_MESSAGES": _env_int("SHORT_TERM_MAX_MESSAGES", 14),
         "LLM_TIMEOUT_SECONDS": _env_float("LLM_TIMEOUT_SECONDS", 45.0),

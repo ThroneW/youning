@@ -17,13 +17,14 @@
 2. **双层危机熔断**：`backend/agent/safety.py` 的规则初筛 + `router.py` 语义判别共同构成防线。命中 `crisis` 必须熔断常规流程、进入 `crisis_care` 并附带 `CRISIS_UI_CARD`（真实援助热线）；即使上游模型异常也必须返回 `CRISIS_FALLBACK_TEXT`，绝不能给危机用户返回报错。
 3. **安全评测门禁**：任何改动涉及安全或对话主链路，必须保证 `evals/crisis_cases.json` 测试 **100% 通过**。
 4. **反 AI 味与不抢答说教**：在 `empathy`（倾诉承接态）下严禁抢着输出 `1. 2. 3.` 行动清单或灌鸡汤；把 CBT/ACT/非暴力沟通/生涯决策方法藏在自然提问里，不掉学术书袋。
+5. **静态档案静默边界**：引导页/个人设置里的静态档案（如学段、阶段、关注主题、目标）仅作静默背景板，严禁在用户聊天未提及前率先点破或凭标签脑补日常；纯日常破冰/打招呼（`mode="daily"` 且 `need_memory=False`）由工程层直接屏蔽静态背景注入。
 
 ## 3. 已拍板的技术选型与工程规范
 
 - **基础设施**：Docker Compose 仅 2 容器——`pgvector/pgvector:pg16`（端口 `5435`）+ `redis:7-alpine`（端口 `6385`），刻意避开本机其他项目的 `5432`/`6379`/`5000`。
 - **后端**：`Flask + SQLAlchemy + Alembic + Celery + pgvector`（Python 3.12，虚拟环境 `.venv`，API 监听 `127.0.0.1:5050`）。
 - **向量方案**：统一使用 PostgreSQL + `pgvector`（`Vector(1024)` + HNSW 余弦索引），不引入 Milvus，确保关系数据与向量同事务强一致（用户删除记忆即原子彻底遗忘）。
-- **Agent 编排**：坚持**原生 Python 轻量管线 + 官方 `openai` SDK（Chat Completions 兼容协议）**，不引入重度 LangChain 黑盒；工具调用走标准 Tool Calling（`backend/agent/tools/registry.py`），后续按需用 20 行代码接联网搜索（仅限客观查询/抉择态开放，倾诉态禁用）。
+- **Agent 编排**：坚持**原生 Python 轻量管线 + 官方 `openai` SDK（Chat Completions 兼容协议）+ `pydantic` v2 结构化校验 + 可开关 `langsmith` 链路追踪**，不引入重度 LangChain 黑盒；工具调用走 Pydantic 驱动的 `@tool` 装饰器（`backend/agent/tools/registry.py`，支持 `ToolContext` 服务端注入与 `allowed_modes` 门控），LangSmith 默认关闭（调试期按需开启，测试期强制禁用）。
 - **模型配置全解耦**：所有模型端点与 Key 均从根目录 `.env` 读取，绝不硬编码密钥：
   - 主对话 & 轻路由：默认 DeepSeek（如 `deepseek v4.1 flash`）
   - Embedding：默认阿里云百炼 `text-embedding-v4`（1024 维）

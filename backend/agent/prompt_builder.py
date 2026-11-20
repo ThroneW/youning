@@ -1,4 +1,4 @@
-"""Transparent prompt assembly: core kernel + pluggable persona + mode + profile + memory."""
+"""Transparent prompt assembly: core kernel + pluggable persona + mode + silent profile + memory."""
 from typing import Optional
 from .router import RouteDecision
 from .safety import CRISIS_SYSTEM_PROMPT
@@ -12,7 +12,9 @@ CORE_KERNEL_PROMPT = """【底层陪伴内核（始终生效）】
   1. 禁止模板化套话开场（如“我非常理解你的感受”“这听起来确实很不容易”“感谢你的分享”）。
   2. 除非用户正处于对比抉择选项的过程，否则不要动辄输出“1. 2. 3.”式公文清单。
   3. 保持真实对话的呼吸感与克制篇幅（日常或倾诉通常 2~4 小段即可），一次最多提出 1~2 个真正有启发的好问题，不要连环盘问。
-  4. 对已知记忆保持自然与克制：只在和当下话题自然相连时轻轻带出，绝不生硬说出“根据我的记忆记录……”。"""
+  4. 对已知档案与记忆保持高度分寸感：
+     - 后台静态档案（如学段、阶段、关注主题、目标）仅作为你内心理解语境的“静默背景板”，**严禁在对方本场对话尚未主动提及前率先点破**，更严禁凭身份标签自行脑补对方的生活细节（例如默认对方在“跑实验”“赶论文”“很累”）。
+     - 过往聊天里对方亲口说过的记忆片段，只在与当下话题自然相连时轻轻呼应，绝不生硬说出“根据我的记忆记录……”。"""
 
 
 RELATION_STYLE_PROMPTS = {
@@ -54,8 +56,8 @@ MODE_INSTRUCTIONS = {
     ),
     "daily": (
         "【本轮对话状态：日常活力陪伴态】\n"
-        "轻松、自然、有生命力地互动！对方分享开心事就真心跟着雀跃，聊书影或随想就给出有意思的碰撞和共鸣，"
-        "千万不要把日常闲聊硬拔高成心理辅导。"
+        "轻松、自然、有生命力地互动！对方分享开心事就真心跟着雀跃，聊书影或随想就给出有意思的碰撞和共鸣；\n"
+        "如果是初次打招呼、互相认识或轻松破冰，就只围绕对方当下这句话自然大方地接话，把空间留给对方，不要预先假设对方疲惫或有心事，更不要把日常闲聊硬拔高成心理辅导。"
     ),
 }
 
@@ -110,32 +112,46 @@ def build_chat_messages(
             )
             sections.append(CHOICE_CARD_INSTRUCTION + intent_note)
 
-    # User profile & longitudinal memory context
-    context_lines = []
-    if profile:
-        if profile.get("preferred_name"):
-            context_lines.append(f"- 称呼对方：{profile['preferred_name']}")
+    # Engineering gate: on pure daily small talk / greeting (need_memory=False),
+    # omit static profile labels completely so the model cannot blurt them out prematurely.
+    include_silent_background = not (decision.mode == "daily" and not decision.need_memory)
+
+    if profile and profile.get("preferred_name"):
+        sections.append(
+            f"【称呼约定】\n- 称呼对方：{profile['preferred_name']}（在自然需要时使用，不必每句硬叫）"
+        )
+
+    if profile and include_silent_background:
+        bg_lines = []
         if profile.get("life_stage"):
-            context_lines.append(f"- 当前阶段：{profile['life_stage']}")
+            bg_lines.append(f"- 当前阶段：{profile['life_stage']}")
         if profile.get("core_topics"):
-            context_lines.append(f"- 近期关注：{', '.join(map(str, profile['core_topics'][:6]))}")
+            bg_lines.append(f"- 近期关注：{', '.join(map(str, profile['core_topics'][:6]))}")
         if profile.get("key_people"):
-            context_lines.append(f"- 重要的人：{', '.join(map(str, profile['key_people'][:6]))}")
+            bg_lines.append(f"- 重要的人：{', '.join(map(str, profile['key_people'][:6]))}")
         if profile.get("goals"):
-            context_lines.append(f"- 成长目标：{', '.join(map(str, profile['goals'][:5]))}")
+            bg_lines.append(f"- 成长目标：{', '.join(map(str, profile['goals'][:5]))}")
+        if bg_lines:
+            sections.append(
+                "【静默背景档案（仅供你内部理解语境——对方在聊天中未主动提及前，严禁率先点破或据此脑补生活细节）】\n"
+                + "\n".join(bg_lines)
+            )
 
+    memory_lines = []
     if running_summary and running_summary.strip():
-        context_lines.append(f"- 本次对话此前脉络摘要：{running_summary.strip()}")
-
+        memory_lines.append(f"- 本次对话此前脉络摘要：{running_summary.strip()}")
     if memories and decision.risk_level != "crisis":
-        mem_lines = []
+        mem_items = []
         for m in memories[:5]:
             emo = f"（情绪：{m['emotion_tag']}）" if m.get("emotion_tag") else ""
-            mem_lines.append(f"  * [{m.get('memory_type', 'event')}] {m['content']}{emo}")
-        context_lines.append("- 你记得关于对方的过往片段（仅在自然相关时轻轻呼应，勿生硬提及）：\n" + "\n".join(mem_lines))
+            mem_items.append(f"  * [{m.get('memory_type', 'event')}] {m['content']}{emo}")
+        memory_lines.append("- 过往聊过的片段：\n" + "\n".join(mem_items))
 
-    if context_lines:
-        sections.append("【关于眼前的这位朋友】\n" + "\n".join(context_lines))
+    if memory_lines:
+        sections.append(
+            "【你们过往聊过的记忆（仅在与当下话题自然相连时轻轻呼应，勿生硬提及）】\n"
+            + "\n".join(memory_lines)
+        )
 
     messages: list[dict] = [{"role": "system", "content": "\n\n".join(sections)}]
 
