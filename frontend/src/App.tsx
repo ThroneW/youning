@@ -15,6 +15,7 @@ import {
   apiAuth,
   apiConversations,
   apiMemories,
+  apiProfile,
   streamConversationMessage,
   streamRegenerateMessage,
 } from "./api/client";
@@ -60,15 +61,42 @@ export default function App() {
   const [profileModalOpen, setProfileModalOpen] = useState(false);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const syncTimersRef = useRef<number[]>([]);
+
+  const clearSyncTimers = useCallback(() => {
+    for (const id of syncTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    syncTimersRef.current = [];
+  }, []);
+
+  useEffect(() => clearSyncTimers, [clearSyncTimers]);
 
   const loadMemories = useCallback(async (q?: string) => {
     try {
-      const { memories: list } = await apiMemories.list(q);
+      const [{ memories: list }, profRes] = await Promise.all([
+        apiMemories.list(q),
+        q ? Promise.resolve(null) : apiProfile.get().catch(() => null),
+      ]);
       setMemories(list);
+      if (profRes?.profile) {
+        setProfile(profRes.profile);
+      }
     } catch {
       // Ignore transient errors in secondary panel
     }
   }, []);
+
+  const scheduleMemorySync = useCallback(() => {
+    clearSyncTimers();
+    const t1 = window.setTimeout(() => {
+      void loadMemories();
+    }, 3500);
+    const t2 = window.setTimeout(() => {
+      void loadMemories();
+    }, 8000);
+    syncTimersRef.current = [t1, t2];
+  }, [clearSyncTimers, loadMemories]);
 
   const loadConversationMessages = useCallback(async (convId: string) => {
     const { messages: list } = await apiConversations.messages(convId);
@@ -141,6 +169,7 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    clearSyncTimers();
     await apiAuth.logout().catch(() => undefined);
     setUser(null);
     setProfile(null);
@@ -273,6 +302,9 @@ export default function App() {
               )
             );
           }
+          if (!done.replayed && done.status === "completed" && done.risk_level !== "crisis") {
+            scheduleMemorySync();
+          }
         },
         onError: (err) => {
           setBannerError(err.message);
@@ -348,6 +380,9 @@ export default function App() {
               m.id === assistantMsgId ? { ...m, status: done.status } : m
             )
           );
+          if (!done.replayed && done.status === "completed" && done.risk_level !== "crisis") {
+            scheduleMemorySync();
+          }
         },
         onError: (err) => {
           setBannerError(err.message);

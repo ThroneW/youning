@@ -65,6 +65,35 @@ def _register_commands(app: Flask) -> None:
         persona = seed_default_personas(sync_existing=True)
         click.echo(f"Seeded persona: {persona.slug} ({persona.name})")
 
+    @app.cli.command("backfill-memory-embeddings")
+    def backfill_memory_embeddings_cmd():
+        """Generate 1024-d embeddings for existing non-deleted memories missing vectors."""
+        from agent.llm_client import LLMClient
+        from agent.memory import safe_embed_text
+        from models.memory import UserMemory
+
+        llm_client = LLMClient.from_app_config(app.config)
+        pending = (
+            UserMemory.query.filter_by(is_deleted=False)
+            .filter(UserMemory.embedding.is_(None))
+            .order_by(UserMemory.created_at.asc())
+            .all()
+        )
+        updated = 0
+        failed = 0
+        for mem in pending:
+            vec = safe_embed_text(llm_client, mem.content)
+            if vec is not None:
+                mem.embedding = vec
+                updated += 1
+            else:
+                failed += 1
+        if updated:
+            db.session.commit()
+        click.echo(
+            f"Backfill complete: total={len(pending)}, updated={updated}, skipped_or_failed={failed}"
+        )
+
 
 def _build_default_app():
     if os.environ.get("YOUNING_SKIP_DEFAULT_APP") == "1":

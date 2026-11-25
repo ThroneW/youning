@@ -26,6 +26,7 @@ stop_pid_file() {
 }
 
 stop_pid_file "前端服务" ".run/frontend.pid"
+stop_pid_file "Celery 记忆工作进程" ".run/celery.pid"
 stop_pid_file "后端服务" ".run/backend.pid"
 
 echo "[Youning] 停止 Docker 依赖容器（数据卷会完整保留在 .local/volumes/）..."

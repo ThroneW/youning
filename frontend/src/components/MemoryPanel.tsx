@@ -1,5 +1,5 @@
 import { FormEvent, useState } from "react";
-import { BookHeart, Pencil, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { BookHeart, Pencil, Plus, RefreshCw, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { apiMemories } from "../api/client";
 import type { MemoryType, UserMemory, UserProfile } from "../types";
 
@@ -34,6 +34,17 @@ export function MemoryPanel({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleManualRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await onRefreshMemories(search);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
@@ -125,14 +136,43 @@ export function MemoryPanel({
               ))}
             </div>
           )}
+
+          {profile.goals && profile.goals.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {profile.goals.map((goal) => (
+                <span
+                  key={goal}
+                  className="rounded-full bg-[#FDF2EC] px-2.5 py-0.5 text-[11px] text-[#9E5233]"
+                >
+                  🎯 {goal}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {profile.key_people && profile.key_people.length > 0 && (
+            <div className="mt-2 text-[11px] text-[#7D7267]">
+              重要的人：{profile.key_people.join(" · ")}
+            </div>
+          )}
         </div>
 
         {/* Memory notebook header */}
         <div>
           <div className="mb-2 flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#5C5349]">
-              记忆本（{memories.length}）
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-[#5C5349]">
+                记忆本（{memories.length}）
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleManualRefresh()}
+                title="刷新记忆与档案"
+                className="rounded-full p-1 text-[#8B7F74] transition hover:bg-[#ECE4D8] hover:text-[#4F473F]"
+              >
+                <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => setAdding((v) => !v)}
@@ -211,7 +251,7 @@ export function MemoryPanel({
 
           {memories.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[#DFD5C7] bg-[#FFFDF9]/70 p-4 text-center text-xs leading-relaxed text-[#8C8176]">
-              记忆本还是空的。你可以先手动记下想让 Youning 知道的小事；Milestone 2 上线后，她会在每次聊天后自动帮你悄悄沉淀成长轨迹。
+              记忆本还是空的。聊过值得记住的经历、偏好或成长瞬间后，柚宁会悄悄帮你沉淀在这里，你也可以随时手动记一条。
             </div>
           ) : (
             <div className="space-y-2">

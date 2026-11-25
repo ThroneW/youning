@@ -269,3 +269,143 @@ def test_first_turn_greeting_does_not_leak_static_profile_into_prompt(client, fa
     system_prompt = fake_llm.last_prompt_messages[0]["content"]
     assert "阿墨" in system_prompt
     assert "研博在读" not in system_prompt
+
+
+def test_manual_memory_auto_embeds_reembeds_and_atomic_forgets(client, fake_llm, app):
+    from agent.memory import retrieve_relevant_memories
+    from config import EMBEDDING_DIM
+
+    def embed_by_topic(text: str):
+        v = [0.0] * EMBEDDING_DIM
+        if "答辩" in text:
+            v[0] = 1.0
+        elif "吉他" in text:
+            v[1] = 1.0
+        else:
+            v[2] = 1.0
+        return v
+
+    fake_llm.embed_fn = embed_by_topic
+    auth = register_and_login(client, "embed_crud@example.com", nickname="小澄")
+    uid = uuid.UUID(auth["user"]["id"])
+
+    # Create -> automatically embedded
+    created = client.post(
+        "/api/v1/memories",
+        json={"content": "这周五要开题答辩，心里很忐忑", "memory_type": "event", "emotion_tag": "紧张"},
+    ).get_json()["data"]["memory"]
+    assert created["has_embedding"] is True
+
+    # Edit content -> automatically re-embedded to new topic axis
+    edited = client.patch(
+        f"/api/v1/memories/{created['id']}",
+        json={"content": "最近开始练习指弹吉他放松心情"},
+    ).get_json()["data"]["memory"]
+    assert edited["has_embedding"] is True
+
+    with app.app_context():
+        assert retrieve_relevant_memories(uid, query_embedding=embed_by_topic("答辩")) == []
+        hits = retrieve_relevant_memories(uid, query_embedding=embed_by_topic("吉他"))
+        assert len(hits) == 1
+        assert hits[0]["id"] == created["id"]
+
+    # Delete -> atomically wipes embedding & soft-deletes, never recalled again
+    assert client.delete(f"/api/v1/memories/{created['id']}").status_code == 200
+    with app.app_context():
+        assert retrieve_relevant_memories(uid, query_embedding=embed_by_topic("吉他")) == []
+
+
+def test_embedding_outage_degrades_gracefully_for_chat_and_memories(client, fake_llm):
+    from agent.llm_client import LLMConfigError
+
+    def failing_embed(_text: str):
+        raise LLMConfigError("EMBEDDING_MODEL_API_KEY not configured")
+
+    fake_llm.embed_fn = failing_embed
+    register_and_login(client, "degrade@example.com", nickname="小晴")
+
+    # Manual memory creation still succeeds cleanly with has_embedding=False
+    mem_resp = client.post(
+        "/api/v1/memories",
+        json={"content": "最近在调整晚睡作息", "memory_type": "fact"},
+    )
+    assert mem_resp.status_code == 201
+    assert mem_resp.get_json()["data"]["memory"]["has_embedding"] is False
+
+    # Chat SSE still succeeds cleanly using fallback memory retrieval
+    conv_id = client.post("/api/v1/conversations", json={}).get_json()["data"]["conversation"]["id"]
+    resp = client.post(
+        f"/api/v1/conversations/{conv_id}/messages",
+        json={"content": "昨晚又两点才睡，好困啊", "client_msg_id": str(uuid.uuid4())},
+    )
+    assert resp.status_code == 200
+    events = parse_sse(resp.data)
+    assert events[-1][0] == "done"
+    assert events[-1][1]["status"] == "completed"
+    assert "最近在调整晚睡作息" in fake_llm.last_prompt_messages[0]["content"]
+
+
+def test_cross_session_pgvector_recall_and_background_dispatch(client, fake_llm, app, monkeypatch):
+    from config import EMBEDDING_DIM
+    from tasks import memory_tasks
+
+    def topic_embed(text: str):
+        v = [0.0] * EMBEDDING_DIM
+        if any(k in text for k in ("答辩", "周五", "失眠")):
+            v[0] = 1.0
+        elif any(k in text for k in ("电影", "周末")):
+            v[5] = 1.0
+        else:
+            v[9] = 1.0
+        return v
+
+    fake_llm.embed_fn = topic_embed
+    app.config["MEMORY_EXTRACTION_ENABLED"] = True
+
+    dispatched: list[tuple] = []
+    monkeypatch.setattr(
+        memory_tasks.extract_turn_memories,
+        "delay",
+        lambda *args, **kwargs: dispatched.append((args, kwargs)),
+    )
+
+    register_and_login(client, "cross@example.com", nickname="阿林")
+    client.post(
+        "/api/v1/memories",
+        json={"content": "这周五要开题答辩，想到就容易失眠", "memory_type": "event", "emotion_tag": "焦虑"},
+    )
+
+    # New session 1: related message -> pgvector recalls memory & dispatches background task
+    conv1 = client.post("/api/v1/conversations", json={}).get_json()["data"]["conversation"]["id"]
+    resp1 = client.post(
+        f"/api/v1/conversations/{conv1}/messages",
+        json={"content": "今晚又失眠了，想到周五就头皮发麻", "client_msg_id": str(uuid.uuid4())},
+    )
+    assert resp1.status_code == 200
+    events1 = parse_sse(resp1.data)
+    assert events1[-1][0] == "done"
+    assert "开题答辩" in fake_llm.last_prompt_messages[0]["content"]
+    assert len(dispatched) == 1
+    assert dispatched[0][1]["run_extraction"] is True
+
+    # New session 2: unrelated movie chat -> semantic purity keeps unrelated memory OUT of prompt!
+    conv2 = client.post("/api/v1/conversations", json={}).get_json()["data"]["conversation"]["id"]
+    resp2 = client.post(
+        f"/api/v1/conversations/{conv2}/messages",
+        json={"content": "周末想看一部轻松一点的电影，有推荐吗？", "client_msg_id": str(uuid.uuid4())},
+    )
+    assert resp2.status_code == 200
+    events2 = parse_sse(resp2.data)
+    assert events2[-1][0] == "done"
+    assert "开题答辩" not in fake_llm.last_prompt_messages[0]["content"]
+
+    # Crisis turn MUST NOT dispatch background memory task
+    before = len(dispatched)
+    resp3 = client.post(
+        f"/api/v1/conversations/{conv2}/messages",
+        json={"content": "我活不下去了，今晚想去跳楼", "client_msg_id": str(uuid.uuid4())},
+    )
+    assert resp3.status_code == 200
+    events3 = parse_sse(resp3.data)
+    assert events3[-1][0] == "done"
+    assert len(dispatched) == before

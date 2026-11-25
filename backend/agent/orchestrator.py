@@ -10,7 +10,8 @@ from models.conversation import Conversation
 from models.message import Message
 from models.profile import UserProfile
 from .llm_client import LLMClient, LLMConfigError, LLMError
-from .memory import retrieve_relevant_memories
+from .memory import build_memory_query, retrieve_relevant_memories, safe_embed_text
+from .memory_extractor import should_extract_turn
 from .prompt_builder import build_chat_messages
 from .router import RouteDecision, route_turn
 from .safety import CRISIS_FALLBACK_TEXT, CRISIS_UI_CARD
@@ -27,6 +28,43 @@ def _derive_conversation_title(user_text: str) -> str:
     if not compact:
         return "新的对话"
     return compact[:18] + ("…" if len(compact) > 18 else "")
+
+
+def _enqueue_post_turn_memory_task(
+    *,
+    conversation: Conversation,
+    user_msg: Message,
+    assistant_msg: Message,
+    decision: RouteDecision,
+    history_len: int,
+    max_history: int,
+) -> None:
+    """Dispatch background memory extraction & rolling summary without ever blocking SSE."""
+    if not current_app.config.get("MEMORY_EXTRACTION_ENABLED", False):
+        return
+    if decision.risk_level == "crisis" or decision.mode == "crisis_care":
+        return
+    if assistant_msg.status != "completed":
+        return
+
+    run_extraction = should_extract_turn(decision, user_msg.content)
+    run_summary = history_len >= max_history
+    if not run_extraction and not run_summary:
+        return
+
+    try:
+        from tasks.memory_tasks import extract_turn_memories
+
+        extract_turn_memories.delay(
+            str(conversation.id),
+            str(conversation.user_id),
+            str(user_msg.id),
+            str(assistant_msg.id),
+            run_extraction=run_extraction,
+            run_summary=run_summary,
+        )
+    except Exception as exc:
+        current_app.logger.warning("Failed to enqueue background memory task: %s", exc)
 
 
 def _load_recent_history(
@@ -117,7 +155,13 @@ def _generate_and_persist_reply(
 
         memories: list[dict] = []
         if decision.need_memory and decision.risk_level != "crisis":
-            memories = retrieve_relevant_memories(conversation.user_id, limit=5)
+            query_text = build_memory_query(user_msg.content, history)
+            query_vec = safe_embed_text(llm_client, query_text)
+            memories = retrieve_relevant_memories(
+                conversation.user_id,
+                query_embedding=query_vec,
+                limit=5,
+            )
 
         persona_prompt = (
             conversation.persona.system_prompt
@@ -179,6 +223,15 @@ def _generate_and_persist_reply(
             db.session.commit()
             finished_normally = True
 
+            _enqueue_post_turn_memory_task(
+                conversation=conversation,
+                user_msg=user_msg,
+                assistant_msg=assistant_msg,
+                decision=decision,
+                history_len=len(history),
+                max_history=max_history,
+            )
+
             turn_run.end(
                 outputs={
                     "reply": final_text,
@@ -235,6 +288,15 @@ def _generate_and_persist_reply(
             conversation.last_message_at = utcnow()
             try:
                 db.session.commit()
+                if assistant_msg.status == "completed":
+                    _enqueue_post_turn_memory_task(
+                        conversation=conversation,
+                        user_msg=user_msg,
+                        assistant_msg=assistant_msg,
+                        decision=decision,
+                        history_len=len(history),
+                        max_history=max_history,
+                    )
             except Exception:
                 db.session.rollback()
             turn_run.end(

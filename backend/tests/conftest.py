@@ -16,13 +16,13 @@ os.environ["LANGCHAIN_TRACING_V2"] = "false"
 
 from agent.llm_client import LLMError  # noqa: E402
 from app import create_app  # noqa: E402
-from config import build_database_uri  # noqa: E402
+from config import EMBEDDING_DIM, build_database_uri  # noqa: E402
 from extensions.ext_database import db  # noqa: E402
 from seed import seed_default_personas  # noqa: E402
 
 
 class FakeLLMClient:
-    """Deterministic stub LLM for testing SSE, routing, UI cards, and error recovery."""
+    """Deterministic stub LLM for testing SSE, routing, UI cards, embeddings, and error recovery."""
 
     def __init__(self):
         self.router_response = {
@@ -38,12 +38,25 @@ class FakeLLMClient:
         self.fail_after_chunks: int | None = None
         self.last_prompt_messages: list[dict] = []
         self.chat_calls = 0
+        self.embed_calls: list[str] = []
+        self.embed_fn = None
 
     def chat_json(self, messages, *, use_router_model=True, temperature=None):
         return dict(self.router_response)
 
     def chat_structured(self, messages, response_model, *, use_router_model=True, temperature=None):
-        return response_model.model_validate(self.chat_json(messages, use_router_model=use_router_model, temperature=temperature))
+        return response_model.model_validate(
+            self.chat_json(messages, use_router_model=use_router_model, temperature=temperature)
+        )
+
+    def embed(self, text: str) -> list[float]:
+        self.embed_calls.append(text)
+        if callable(self.embed_fn):
+            return self.embed_fn(text)
+        # Default deterministic unit vector along axis 0 unless overridden
+        vec = [0.0] * EMBEDDING_DIM
+        vec[0] = 1.0
+        return vec
 
     def chat_stream(self, messages, *, temperature=None, tools=None):
         self.chat_calls += 1

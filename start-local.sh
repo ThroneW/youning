@@ -20,7 +20,7 @@ FRONTEND_PORT="${FRONTEND_PORT:-5175}"
 
 mkdir -p .run/logs
 
-echo "[Youning] 1/5 启动 PostgreSQL(pgvector) 与 Redis 容器..."
+echo "[Youning] 1/6 启动 PostgreSQL(pgvector) 与 Redis 容器..."
 docker compose up -d
 
 echo "[Youning] 等待 PostgreSQL 就绪..."
@@ -31,7 +31,7 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 
-echo "[Youning] 2/5 应用数据库迁移并初始化 Youning 角色..."
+echo "[Youning] 2/6 应用数据库迁移并初始化 Youning 角色..."
 (
   cd "$ROOT_DIR/backend"
   "$ROOT_DIR/.venv/bin/flask" --app app db upgrade
@@ -52,9 +52,9 @@ is_running() {
 }
 
 if is_running ".run/backend.pid"; then
-  echo "[Youning] 3/5 后端服务已在运行 (PID $(cat .run/backend.pid))，跳过启动。"
+  echo "[Youning] 3/6 后端服务已在运行 (PID $(cat .run/backend.pid))，跳过启动。"
 else
-  echo "[Youning] 3/5 启动 Flask 后端 API (Gunicorn gthread -> ${BACKEND_HOST}:${BACKEND_PORT})..."
+  echo "[Youning] 3/6 启动 Flask 后端 API (Gunicorn gthread -> ${BACKEND_HOST}:${BACKEND_PORT})..."
   (
     cd "$ROOT_DIR/backend"
     "$ROOT_DIR/.venv/bin/gunicorn" \
@@ -71,10 +71,25 @@ else
   )
 fi
 
-if is_running ".run/frontend.pid"; then
-  echo "[Youning] 4/5 前端服务已在运行 (PID $(cat .run/frontend.pid))，跳过启动。"
+if is_running ".run/celery.pid"; then
+  echo "[Youning] 4/6 Celery 记忆工作进程已在运行 (PID $(cat .run/celery.pid))，跳过启动。"
 else
-  echo "[Youning] 4/5 启动 React 前端开发服务 (Vite -> 127.0.0.1:${FRONTEND_PORT})..."
+  echo "[Youning] 4/6 启动 Celery 异步记忆工作进程 (threads x2)..."
+  (
+    cd "$ROOT_DIR/backend"
+    setsid "$ROOT_DIR/.venv/bin/celery" -A app.celery worker \
+      --loglevel=info \
+      --pool=threads \
+      --concurrency=2 \
+      </dev/null >"$ROOT_DIR/.run/logs/celery.log" 2>&1 &
+    echo $! > "$ROOT_DIR/.run/celery.pid"
+  )
+fi
+
+if is_running ".run/frontend.pid"; then
+  echo "[Youning] 5/6 前端服务已在运行 (PID $(cat .run/frontend.pid))，跳过启动。"
+else
+  echo "[Youning] 5/6 启动 React 前端开发服务 (Vite -> 127.0.0.1:${FRONTEND_PORT})..."
   (
     cd "$ROOT_DIR/frontend"
     VITE_API_TARGET="http://${BACKEND_HOST}:${BACKEND_PORT}" \
@@ -85,7 +100,7 @@ else
   )
 fi
 
-echo "[Youning] 5/5 检查服务健康状态..."
+echo "[Youning] 6/6 检查服务健康状态..."
 for _ in $(seq 1 20); do
   if curl -fsS "http://${BACKEND_HOST}:${BACKEND_PORT}/api/v1/health" >/dev/null 2>&1; then
     break
@@ -98,5 +113,6 @@ echo "============================================================"
 echo "  Youning 已就绪！"
 echo "  前端访问地址: http://127.0.0.1:${FRONTEND_PORT}"
 echo "  后端健康检查: http://${BACKEND_HOST}:${BACKEND_PORT}/api/v1/health"
+echo "  Celery 日志:  ${ROOT_DIR}/.run/logs/celery.log"
 echo "  日志文件目录: ${ROOT_DIR}/.run/logs/"
 echo "============================================================"

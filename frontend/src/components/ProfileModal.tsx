@@ -15,8 +15,9 @@ export function ProfileModal({ profile, onClose, onSaved }: Props) {
   const [relationStyle, setRelationStyle] = useState<RelationStyle>(profile.relation_style);
   const [commPreference, setCommPreference] = useState<CommPreference>(profile.comm_preference);
   const [topicsText, setTopicsText] = useState((profile.core_topics || []).join("、"));
+  const [keyPeopleText, setKeyPeopleText] = useState((profile.key_people || []).join("、"));
   const [goalsText, setGoalsText] = useState((profile.goals || []).join("、"));
-  const [saving, setSaving] = useState(false);
+  const [saving, setSubmitting] = useState(false);
 
   const splitTags = (raw: string) =>
     raw
@@ -26,7 +27,7 @@ export function ProfileModal({ profile, onClose, onSaved }: Props) {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setSaving(true);
+    setSubmitting(true);
     try {
       const { profile: updated } = await apiProfile.update({
         preferred_name: preferredName.trim() || profile.preferred_name,
@@ -34,12 +35,13 @@ export function ProfileModal({ profile, onClose, onSaved }: Props) {
         relation_style: relationStyle,
         comm_preference: commPreference,
         core_topics: splitTags(topicsText),
+        key_people: splitTags(keyPeopleText),
         goals: splitTags(goalsText),
       });
       onSaved(updated);
       onClose();
     } finally {
-      setSaving(false);
+      setSubmitting(false);
     }
   };
 
@@ -142,6 +144,19 @@ export function ProfileModal({ profile, onClose, onSaved }: Props) {
               value={topicsText}
               onChange={(e) => setTopicsText(e.target.value)}
               placeholder="例如：考研还是工作、改善拖延、学会拒绝"
+              className="w-full rounded-xl border border-[#E2D8CA] bg-[#FAF7F2] px-3 py-2 text-sm outline-none focus:border-[#5B7A69] focus:bg-white"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[#6B6158]">
+              常提到的重要的人（顿号或逗号分隔）
+            </label>
+            <input
+              type="text"
+              value={keyPeopleText}
+              onChange={(e) => setKeyPeopleText(e.target.value)}
+              placeholder="例如：导师、室友小周、好朋友"
               className="w-full rounded-xl border border-[#E2D8CA] bg-[#FAF7F2] px-3 py-2 text-sm outline-none focus:border-[#5B7A69] focus:bg-white"
             />
           </div>

@@ -20,6 +20,16 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, db.Model):
     )
     title = db.Column(db.String(120), nullable=False, default="新的对话")
     running_summary = db.Column(db.Text, nullable=False, default="")
+    summary_upto_message_id = db.Column(
+        UUID(as_uuid=True),
+        db.ForeignKey(
+            "messages.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_conversations_summary_upto_message_id",
+        ),
+        nullable=True,
+    )
     last_message_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
 
     persona = db.relationship("Persona", lazy="joined")

@@ -1,11 +1,20 @@
-"""User-controlled memory notebook CRUD (strict user_id isolation & atomic deletion)."""
-from flask import Blueprint, g, request
+"""User-controlled memory notebook CRUD (strict user_id isolation, auto-embedding & atomic deletion)."""
+from flask import Blueprint, current_app, g, request
+from agent.llm_client import LLMClient
+from agent.memory import safe_embed_text
 from extensions.ext_database import db
 from models.memory import MEMORY_TYPES, UserMemory
 from .common import fail, login_required, ok, parse_uuid
 
 
 bp = Blueprint("memories", __name__, url_prefix="/api/v1/memories")
+
+
+def _get_llm_client() -> LLMClient:
+    factory = current_app.extensions.get("llm_client_factory")
+    if callable(factory):
+        return factory(current_app.config)
+    return LLMClient.from_app_config(current_app.config)
 
 
 @bp.route("", methods=["GET"])
@@ -43,12 +52,14 @@ def create_memory():
         importance = 0.7
     importance = max(0.1, min(1.0, importance))
 
+    embedding = safe_embed_text(_get_llm_client(), content)
     memory = UserMemory(
         user_id=g.current_user.id,
         memory_type=mem_type,
         content=content,
         emotion_tag=emotion_tag,
         importance=importance,
+        embedding=embedding,
     )
     db.session.add(memory)
     db.session.commit()
@@ -73,7 +84,7 @@ def update_memory(mem_id: str):
         if not content or len(content) > 500:
             return fail("INVALID_CONTENT", "记忆内容需在 1 到 500 字之间。", 400)
         memory.content = content
-        memory.embedding = None  # Clear stale vector so Milestone 2 re-embeds on edit.
+        memory.embedding = safe_embed_text(_get_llm_client(), content)
     if "memory_type" in payload:
         mem_type = str(payload.get("memory_type") or "").strip()
         if mem_type not in MEMORY_TYPES:

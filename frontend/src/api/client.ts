@@ -142,6 +142,7 @@ export interface StreamCallbacks {
     mode?: DialogueMode;
     mood_tag?: MoodTag;
     risk_level?: RiskLevel;
+    replayed?: boolean;
   }) => void;
   onError?: (err: { message_id?: string; code?: string; message: string }) => void;
 }

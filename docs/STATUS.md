@@ -1,11 +1,35 @@
 # Youning（柚宁）项目进度与交接记录
 
-> 最后更新：2026-11-20  
-> 当前阶段：**Milestone 1 已完成 + 底座轻量升级与首轮破冰体验调优完成** → 体验验证中，随后进入 **Milestone 2**。
+> 最后更新：2026-11-24  
+> 当前阶段：**Milestone 2 已完成并通过自动化验收** → 可填入阿里云百炼 `EMBEDDING_MODEL_API_KEY` 实聊体验，随后进入 **Milestone 3**。
 
 ---
 
-## 最新迭代记录（2026-11-20）：原生底座升级 + 消除“被翻资料感”
+## 最新完成：Milestone 2（自动记忆沉淀 + `pgvector` 语义召回 + 滚动摘要）
+
+> Spec 文档包：[spec.md](./specs/m2-memory/spec.md) · [design.md](./specs/m2-memory/design.md) · [tasks.md](./specs/m2-memory/tasks.md)
+
+### 已落地能力
+- **数据迁移**：`conversations` 表新增 `summary_upto_message_id` 游标列（Alembic 迁移 `26c634a16803` 已实测 `db upgrade`）。
+- **Embedding 与语义纯净度召回**（`backend/agent/memory.py` + `api/memories.py` + `app.py`）：
+  - 实现 `safe_embed_text()`（缺 Key 或超时优雅降级不阻断聊天）与 `build_memory_query()`（`<12` 字短句自动拼前情）；
+  - 升级 `retrieve_relevant_memories()`：用户已有向量记忆且无相似度 ≥ 0.32 匹配项时返回空列表，不污染 Prompt；
+  - 手动新增/编辑记忆同步向量化；新增 `flask --app app backfill-memory-embeddings` 历史回填命令。
+- **Celery 异步记忆流水线**（`backend/agent/memory_extractor.py` + `tasks/memory_tasks.py` + `orchestrator.py`）：
+  - 代码层前置拦截 `crisis`、纯破冰（`daily + need_memory=false`）及 `<6` 字短应答；
+  - Pydantic v2 + `chat_structured` 实现 Stage 1 候选抽取、Stage 2 Top 3 相似查重与统一 `ADD / UPDATE / SKIP` 演进（含手写记忆融合演进与跨用户越权校验）、Stage 3 成长档案温和去重追加（`core_topics ≤ 6` / `key_people ≤ 6` / `goals ≤ 5`）、Stage 4 长对话滚动摘要（滑出 14 条窗口每新增 4 条增量合并 ≤ 250 字）；
+  - 三层防重幂等：Redis `NX` 锁（异常释放允许重试、正常完成防重复/重说重抽）+ 语义去重 `SKIP` + 数据库摘要游标与 60s 会话短锁；全节点接入可开关 `trace_span`。
+- **本地托管与前端透明联动**：
+  - `start-local.sh` / `stop-local.sh` 自动托管本地 Celery Worker（`--pool=threads --concurrency=2`，PID `.run/celery.pid`，日志 `.run/logs/celery.log`）；
+  - `ProfileModal.tsx` 补齐 `key_people` 编辑；`MemoryPanel.tsx` 展示成长目标/重要的人、增加手动刷新按钮；`App.tsx` 对话结束后 3.5s/8s 静默同步新记忆与档案。
+- **验证状态**：
+  - `cd backend && ../.venv/bin/pytest -v`：**29/29 通过**（0 warnings，含 20/20 安全红线用例、记忆抽取/去重/越权防护/滚动摘要/降级与跨会话召回端到端测试）；
+  - `cd frontend && npm run build`：`tsc -b && vite build` 通过；
+  - 本地 Gunicorn + Celery Worker（已注册 `youning.extract_turn_memories`）+ Vite 均在线运行。
+
+---
+
+## 历史迭代记录（2026-11-20）：原生底座升级 + 消除“被翻资料感”
 
 - **消除初次破冰“被翻档案感”**（双层保险）：
   - `backend/agent/prompt_builder.py`：明确区隔「称呼约定」「静默背景档案（严禁在用户聊天未提及前点破或据此脑补日常）」「过往聊过的记忆」，并收紧 `daily` 模式破冰自然度；当 `mode == "daily"` 且 `need_memory == False` 时，工程层直接不注入 `life_stage / core_topics / key_people / goals`。

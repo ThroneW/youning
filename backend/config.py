@@ -138,8 +138,12 @@ def load_app_config(testing: bool = False) -> dict:
             "LANGSMITH_ENDPOINT",
             _env("LANGCHAIN_ENDPOINT", "https://api.smith.langchain.com"),
         ),
-        # Conversation & timeouts
+        # Conversation, memory pipeline & timeouts
         "SHORT_TERM_MAX_MESSAGES": _env_int("SHORT_TERM_MAX_MESSAGES", 14),
+        "MEMORY_EXTRACTION_ENABLED": (
+            False if testing else _env_bool("MEMORY_EXTRACTION_ENABLED", True)
+        ),
+        "SUMMARY_BATCH_MESSAGES": _env_int("SUMMARY_BATCH_MESSAGES", 4),
         "LLM_TIMEOUT_SECONDS": _env_float("LLM_TIMEOUT_SECONDS", 45.0),
         "ROUTER_TIMEOUT_SECONDS": _env_float("ROUTER_TIMEOUT_SECONDS", 8.0),
         "BACKEND_HOST": _env("BACKEND_HOST", "127.0.0.1"),
