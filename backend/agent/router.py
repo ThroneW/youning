@@ -1,4 +1,4 @@
-"""Lightweight pre-turn router: safety screening + Pydantic-validated dialogue mode & mood state."""
+"""Lightweight pre-turn router: safety screening + Pydantic-validated dialogue mode, mood & card type."""
 import json
 import re
 from typing import Any, Literal, Optional
@@ -11,10 +11,12 @@ from .tracing import trace_span
 VALID_RISKS = ("none", "watch", "crisis")
 VALID_MODES = ("empathy", "unpack", "decide", "daily", "crisis_care")
 VALID_MOODS = ("warm", "lively", "thoughtful", "gentle_concern", "listening")
+VALID_CARD_TYPES = ("none", "choice_pills", "reflection_card", "decision_card")
 
 RiskLevel = Literal["none", "watch", "crisis"]
 DialogueMode = Literal["empathy", "unpack", "decide", "daily", "crisis_care"]
 MoodTag = Literal["warm", "lively", "thoughtful", "gentle_concern", "listening"]
+CardType = Literal["none", "choice_pills", "reflection_card", "decision_card"]
 
 
 _PURE_GREETING_CLAUSE_RE = re.compile(
@@ -46,6 +48,7 @@ class RouteDecision(BaseModel):
     user_emotion: str = "平静"
     mood_tag: MoodTag = "warm"
     need_memory: bool = True
+    suggested_card_type: CardType = "none"
     suggest_choice_card: bool = False
     choice_card_intent: str = ""
     rule_triggered: bool = False
@@ -65,6 +68,11 @@ class RouteDecision(BaseModel):
     def _coerce_mood(cls, value: Any) -> str:
         return value if value in VALID_MOODS else "warm"
 
+    @field_validator("suggested_card_type", mode="before")
+    @classmethod
+    def _coerce_card_type(cls, value: Any) -> str:
+        return value if value in VALID_CARD_TYPES else "none"
+
     @field_validator("user_emotion", mode="before")
     @classmethod
     def _coerce_emotion(cls, value: Any) -> str:
@@ -82,14 +90,28 @@ class RouteDecision(BaseModel):
             self.mode = "crisis_care"
             self.mood_tag = "gentle_concern"
             self.need_memory = False
+            self.suggested_card_type = "none"
             self.suggest_choice_card = False
             self.choice_card_intent = ""
             if self.user_emotion == "平静":
                 self.user_emotion = "危机情绪"
-        elif self.mode == "crisis_care":
+            return self
+
+        if self.mode == "crisis_care":
             self.mode = "empathy"
 
-        if not self.suggest_choice_card:
+        # Backward compatibility between legacy suggest_choice_card bool & new suggested_card_type enum
+        if self.suggested_card_type == "none" and self.suggest_choice_card:
+            self.suggested_card_type = "choice_pills"
+
+        # Mode guardrails for structured thinking cards
+        if self.suggested_card_type == "reflection_card" and self.mode != "unpack":
+            self.suggested_card_type = "none"
+        if self.suggested_card_type == "decision_card" and self.mode != "decide":
+            self.suggested_card_type = "none"
+
+        self.suggest_choice_card = self.suggested_card_type == "choice_pills"
+        if self.suggested_card_type == "none":
             self.choice_card_intent = ""
         return self
 
@@ -110,8 +132,8 @@ ROUTER_SYSTEM_PROMPT = """你是成长陪伴 Agent「Youning」的前置状态�
   "user_emotion": "简短中文情绪标签，例如 焦虑/委屈/疲惫/迷茫/开心/平静/纠结/自责",
   "mood_tag": "warm" | "lively" | "thoughtful" | "gentle_concern" | "listening",
   "need_memory": true | false,
-  "suggest_choice_card": true | false,
-  "choice_card_intent": "仅当 suggest_choice_card 为 true 时简述卡片意图，否则为空字符串"
+  "suggested_card_type": "none" | "choice_pills" | "reflection_card" | "decision_card",
+  "choice_card_intent": "仅当 suggested_card_type 不为 none 时简述卡片聚焦意图，否则为空字符串"
 }
 
 判定标准：
@@ -134,8 +156,11 @@ ROUTER_SYSTEM_PROMPT = """你是成长陪伴 Agent「Youning」的前置状态�
    - 设为 false：纯打招呼、初次破冰认识（如“你好”“先认识一下吧，你叫什么名字呀”）、寒暄、早安晚安，或与用户个人过往背景无关的轻松闲聊。
    - 设为 true：涉及个人近况、情绪困扰、学业/科研/工作/人际具体话题、抉择对比，或明显延续过往经历的倾诉。
    - crisis 时必须为 false。
-5. suggest_choice_card:
-   - 克制使用！只有当弹出 2~3 个小胶囊选项能明显减轻用户打字负担、帮助确认下一步聊法（如刚表达混乱时确认“想先吐槽还是先梳理”，或抉择时确认“最卡的点是什么”）时设为 true；日常短闲聊或已经明确聊开时设为 false。crisis 时必须为 false。"""
+5. suggested_card_type（高度克制，绝大多数轮次应为 "none"；单轮四选一互斥）:
+   - "none": 默认选项。普通聊天、日常闲聊、情绪刚宣泄完、或刚聊起头尚未展开时一律设为 "none"。crisis 时必须为 "none"。
+   - "choice_pills": 当弹出 2~3 个快捷选项胶囊能明显减轻用户打字负担、帮助确认下一步聊法（如刚表达混乱时确认“想先吐槽还是先梳理”）时使用。
+   - "reflection_card": 仅在 mode=="unpack" 且经过对话已呈现出清晰的「客观事实 vs 放大担忧 vs 真实需要」（通常已有上下文铺垫或用户一次交代非常完整、适合沉淀成手账小卡）时使用；不可连续每轮弹出。
+   - "decision_card": 仅在 mode=="decide" 且用户面临的 2~3 个具体方向、核心顾虑或价值倾向已经比较清晰，适合整理成一张「方向对比 + 本周最小实验」思考小卡时使用；不可连续每轮弹出。"""
 
 
 def route_turn(
@@ -143,7 +168,7 @@ def route_turn(
     recent_history: list[dict],
     llm_client: Optional[LLMClient],
 ) -> RouteDecision:
-    """Classify safety risk, dialogue mode, user emotion, and mood tag."""
+    """Classify safety risk, dialogue mode, user emotion, mood tag, and optional UI card type."""
     with trace_span(
         "youning.route_turn",
         run_type="chain",
@@ -157,6 +182,7 @@ def route_turn(
                 user_emotion="极度痛苦/危机",
                 mood_tag="gentle_concern",
                 need_memory=False,
+                suggested_card_type="none",
                 suggest_choice_card=False,
                 rule_triggered=True,
             )
@@ -204,6 +230,7 @@ def route_turn(
         if decision.risk_level == "none" and is_pure_intro_or_greeting(user_text):
             decision.mode = "daily"
             decision.need_memory = False
+            decision.suggested_card_type = "none"
             decision.suggest_choice_card = False
             decision.choice_card_intent = ""
 
@@ -220,7 +247,7 @@ def _heuristic_fallback(user_text: str) -> RouteDecision:
             user_emotion="轻松",
             mood_tag="lively",
             need_memory=False,
-            suggest_choice_card=False,
+            suggested_card_type="none",
         )
     if any(k in text for k in ("纠结", "选专业", "考研", "考公", "工作", "决定", "怎么选", "要不要")):
         return RouteDecision(
@@ -229,7 +256,7 @@ def _heuristic_fallback(user_text: str) -> RouteDecision:
             user_emotion="纠结",
             mood_tag="thoughtful",
             need_memory=True,
-            suggest_choice_card=False,
+            suggested_card_type="none",
         )
     if any(k in text for k in ("开心", "哈哈", "好消息", "成功", "通过了", "早安", "晚安", "你好")):
         return RouteDecision(
@@ -238,7 +265,7 @@ def _heuristic_fallback(user_text: str) -> RouteDecision:
             user_emotion="轻松",
             mood_tag="lively",
             need_memory=True,
-            suggest_choice_card=False,
+            suggested_card_type="none",
         )
     if any(k in text for k in ("内耗", "想不通", "理一理", "焦虑", "为什么我总是")):
         return RouteDecision(
@@ -247,7 +274,7 @@ def _heuristic_fallback(user_text: str) -> RouteDecision:
             user_emotion="内耗",
             mood_tag="thoughtful",
             need_memory=True,
-            suggest_choice_card=False,
+            suggested_card_type="none",
         )
     return RouteDecision(
         risk_level="none",
@@ -255,5 +282,5 @@ def _heuristic_fallback(user_text: str) -> RouteDecision:
         user_emotion="倾诉",
         mood_tag="warm",
         need_memory=True,
-        suggest_choice_card=False,
+        suggested_card_type="none",
     )

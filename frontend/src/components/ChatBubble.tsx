@@ -3,6 +3,7 @@ import { RotateCcw, Volume2 } from "lucide-react";
 import type { Message } from "../types";
 import { ChoicePillsCard } from "./ChoicePillsCard";
 import { CrisisHelpCard } from "./CrisisHelpCard";
+import { ThinkingCard } from "./ThinkingCard";
 import { YouningAvatar } from "./YouningAvatar";
 
 interface Props {
@@ -11,6 +12,7 @@ interface Props {
   busy?: boolean;
   onSelectChoice: (label: string) => void;
   onRegenerate: (messageId: string) => void;
+  onSavedToMemory?: () => void;
 }
 
 const MODE_BADGE: Record<string, string> = {
@@ -27,6 +29,7 @@ export function ChatBubble({
   busy = false,
   onSelectChoice,
   onRegenerate,
+  onSavedToMemory,
 }: Props) {
   if (message.role === "user") {
     return (
@@ -68,13 +71,20 @@ export function ChatBubble({
           ) : isStreaming ? (
             <div className="flex items-center gap-2 py-1 text-sm text-[#8B7F74]">
               <span className="animate-breathe inline-block h-2 w-2 rounded-full bg-[#D88563]" />
-              <span>正在认真倾听并组织回复…</span>
+              <span>{message.status_text || "正在认真倾听并组织回复…"}</span>
             </div>
           ) : (
             <p className="text-sm text-[#9A8F83]">刚刚信号有点抖动，没有完整收到这句话。</p>
           )}
 
-          {isStreaming && message.content && (
+          {isStreaming && message.content && message.status_text && (
+            <div className="mt-2 flex items-center gap-2 text-xs text-[#8B7F74]">
+              <span className="animate-breathe inline-block h-1.5 w-1.5 rounded-full bg-[#5B7A69]" />
+              <span>{message.status_text}</span>
+            </div>
+          )}
+
+          {isStreaming && message.content && !message.status_text && (
             <span className="ml-1 inline-block h-4 w-1.5 animate-pulse rounded-full bg-[#D88563] align-middle" />
           )}
 
@@ -88,6 +98,11 @@ export function ChatBubble({
               disabled={busy}
               onSelect={onSelectChoice}
             />
+          )}
+
+          {(message.ui_payload?.type === "reflection_card" ||
+            message.ui_payload?.type === "decision_card") && (
+            <ThinkingCard card={message.ui_payload} onSavedToMemory={onSavedToMemory} />
           )}
         </div>
 

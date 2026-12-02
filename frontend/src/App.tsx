@@ -273,10 +273,19 @@ export default function App() {
             )
           );
         },
+        onStatus: (statusPayload) => {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === currentAssistantId ? { ...m, status_text: statusPayload.text } : m
+            )
+          );
+        },
         onDelta: (deltaText) => {
           setMessages((prev) =>
             prev.map((m) =>
-              m.id === currentAssistantId ? { ...m, content: m.content + deltaText } : m
+              m.id === currentAssistantId
+                ? { ...m, content: m.content + deltaText, status_text: undefined }
+                : m
             )
           );
         },
@@ -291,7 +300,7 @@ export default function App() {
           setMessages((prev) =>
             prev.map((m) =>
               m.id === currentAssistantId
-                ? { ...m, id: done.message_id, status: done.status }
+                ? { ...m, id: done.message_id, status: done.status, status_text: undefined }
                 : m
             )
           );
@@ -362,10 +371,19 @@ export default function App() {
             )
           );
         },
+        onStatus: (statusPayload) => {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId ? { ...m, status_text: statusPayload.text } : m
+            )
+          );
+        },
         onDelta: (deltaText) => {
           setMessages((prev) =>
             prev.map((m) =>
-              m.id === assistantMsgId ? { ...m, content: m.content + deltaText } : m
+              m.id === assistantMsgId
+                ? { ...m, content: m.content + deltaText, status_text: undefined }
+                : m
             )
           );
         },
@@ -377,7 +395,7 @@ export default function App() {
         onDone: (done) => {
           setMessages((prev) =>
             prev.map((m) =>
-              m.id === assistantMsgId ? { ...m, status: done.status } : m
+              m.id === assistantMsgId ? { ...m, status: done.status, status_text: undefined } : m
             )
           );
           if (!done.replayed && done.status === "completed" && done.risk_level !== "crisis") {
@@ -601,6 +619,7 @@ export default function App() {
                   busy={sending}
                   onSelectChoice={(label) => void sendText(label)}
                   onRegenerate={(id) => void handleRegenerate(id)}
+                  onSavedToMemory={() => void loadMemories()}
                 />
               ))
             )}

@@ -132,6 +132,7 @@ export interface StreamCallbacks {
     user_emotion?: string;
     replayed?: boolean;
   }) => void;
+  onStatus?: (payload: { text: string }) => void;
   onDelta?: (text: string) => void;
   onUiCard?: (card: UiCard) => void;
   onDone?: (payload: {
@@ -187,6 +188,9 @@ async function consumeSseResponse(response: Response, callbacks: StreamCallbacks
 
     if (eventName === "meta") {
       callbacks.onMeta?.(parsed as Parameters<NonNullable<StreamCallbacks["onMeta"]>>[0]);
+    } else if (eventName === "status") {
+      const text = typeof parsed.text === "string" ? parsed.text : "";
+      if (text) callbacks.onStatus?.({ text });
     } else if (eventName === "delta") {
       const text = typeof parsed.text === "string" ? parsed.text : "";
       if (text) callbacks.onDelta?.(text);

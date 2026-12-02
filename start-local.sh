@@ -31,11 +31,12 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 
-echo "[Youning] 2/6 应用数据库迁移并初始化 Youning 角色..."
+echo "[Youning] 2/6 应用数据库迁移并初始化 Youning 角色与策略卡..."
 (
   cd "$ROOT_DIR/backend"
   "$ROOT_DIR/.venv/bin/flask" --app app db upgrade
   "$ROOT_DIR/.venv/bin/flask" --app app seed-personas
+  "$ROOT_DIR/.venv/bin/flask" --app app seed-knowledge-cards
 )
 
 is_running() {

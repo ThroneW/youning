@@ -138,6 +138,11 @@ def load_app_config(testing: bool = False) -> dict:
             "LANGSMITH_ENDPOINT",
             _env("LANGCHAIN_ENDPOINT", "https://api.smith.langchain.com"),
         ),
+        # Optional professional AI web search tool (Tavily or Bocha; disabled if no API key or in TESTING)
+        "WEB_SEARCH_PROVIDER": _env("WEB_SEARCH_PROVIDER", "tavily").strip().lower(),
+        "WEB_SEARCH_API_KEY": "" if testing else _env("WEB_SEARCH_API_KEY", "").strip(),
+        "WEB_SEARCH_TIMEOUT_SECONDS": _env_float("WEB_SEARCH_TIMEOUT_SECONDS", 6.0),
+        "WEB_SEARCH_MAX_RESULTS": _env_int("WEB_SEARCH_MAX_RESULTS", 4),
         # Conversation, memory pipeline & timeouts
         "SHORT_TERM_MAX_MESSAGES": _env_int("SHORT_TERM_MAX_MESSAGES", 14),
         "MEMORY_EXTRACTION_ENABLED": (

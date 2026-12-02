@@ -9,14 +9,19 @@ from models.base import utcnow
 from models.conversation import Conversation
 from models.message import Message
 from models.profile import UserProfile
-from .llm_client import LLMClient, LLMConfigError, LLMError
+from .knowledge import retrieve_strategy_card
+from .llm_client import LLMClient, LLMConfigError, LLMError, StreamEvent
 from .memory import build_memory_query, retrieve_relevant_memories, safe_embed_text
 from .memory_extractor import should_extract_turn
 from .prompt_builder import build_chat_messages
 from .router import RouteDecision, route_turn
 from .safety import CRISIS_FALLBACK_TEXT, CRISIS_UI_CARD
 from .stream_parser import StreamCardParser
+from .tools import ToolContext, default_tool_registry, get_active_tool_schemas
 from .tracing import trace_span
+
+MAX_TOOL_STEPS = 2
+MAX_TOOL_CALLS_PER_STEP = 2
 
 
 def sse_event(event: str, payload: dict) -> str:
@@ -150,18 +155,32 @@ def _generate_and_persist_reply(
         turn_run.metadata["mode"] = decision.mode
         turn_run.metadata["risk_level"] = decision.risk_level
         turn_run.metadata["need_memory"] = decision.need_memory
+        turn_run.metadata["suggested_card_type"] = decision.suggested_card_type
 
         yield sse_event("meta", decision.to_meta(str(assistant_msg.id)))
 
-        memories: list[dict] = []
-        if decision.need_memory and decision.risk_level != "crisis":
+        need_query_vec = (
+            decision.risk_level != "crisis"
+            and (decision.need_memory or decision.mode in ("unpack", "decide"))
+        )
+        query_vec = None
+        if need_query_vec:
             query_text = build_memory_query(user_msg.content, history)
             query_vec = safe_embed_text(llm_client, query_text)
+
+        memories: list[dict] = []
+        if decision.need_memory and decision.risk_level != "crisis":
             memories = retrieve_relevant_memories(
                 conversation.user_id,
                 query_embedding=query_vec,
                 limit=5,
             )
+
+        strategy_card: Optional[dict] = None
+        if decision.risk_level != "crisis" and decision.mode in ("unpack", "decide"):
+            strategy_card = retrieve_strategy_card(decision.mode, query_vec)
+            if strategy_card:
+                turn_run.metadata["strategy_card"] = strategy_card.get("title", "")
 
         persona_prompt = (
             conversation.persona.system_prompt
@@ -177,18 +196,83 @@ def _generate_and_persist_reply(
             history=history,
             user_text=user_msg.content,
             max_history=max_history,
+            strategy_card=strategy_card,
         )
 
         parser = StreamCardParser()
-        stream_iter: Optional[Iterator[str]] = None
+        stream_iter: Optional[Iterator] = None
         finished_normally = False
 
+        active_tools = (
+            []
+            if decision.risk_level == "crisis"
+            else get_active_tool_schemas(decision.mode, current_app.config)
+        )
+
         try:
-            stream_iter = llm_client.chat_stream(prompt_messages)
-            for chunk in stream_iter:
-                prose_delta = parser.feed(chunk)
-                if prose_delta:
-                    yield sse_event("delta", {"text": prose_delta})
+            if active_tools and hasattr(llm_client, "chat_stream_events"):
+                working_messages = list(prompt_messages)
+                tool_ctx = ToolContext(
+                    user_id=conversation.user_id,
+                    conversation_id=conversation.id,
+                    mode=decision.mode,
+                )
+                for step in range(MAX_TOOL_STEPS + 1):
+                    step_tools = active_tools if step < MAX_TOOL_STEPS else None
+                    pending_calls = ()
+                    step_text_parts: list[str] = []
+                    stream_iter = llm_client.chat_stream_events(working_messages, tools=step_tools)
+                    for event in stream_iter:
+                        if event.kind == "text" and event.text:
+                            step_text_parts.append(event.text)
+                            prose_delta = parser.feed(event.text)
+                            if prose_delta:
+                                yield sse_event("delta", {"text": prose_delta})
+                        elif event.kind == "tool_calls" and event.tool_calls:
+                            pending_calls = event.tool_calls
+
+                    if pending_calls and step < MAX_TOOL_STEPS:
+                        bounded_calls = pending_calls[:MAX_TOOL_CALLS_PER_STEP]
+                        yield sse_event("status", {"text": "柚宁正在帮你查一下最新资料…"})
+                        working_messages.append(
+                            {
+                                "role": "assistant",
+                                "content": "".join(step_text_parts) or None,
+                                "tool_calls": [
+                                    {
+                                        "id": tc.id,
+                                        "type": "function",
+                                        "function": {
+                                            "name": tc.name,
+                                            "arguments": tc.arguments,
+                                        },
+                                    }
+                                    for tc in bounded_calls
+                                ],
+                            }
+                        )
+                        for tc in bounded_calls:
+                            tool_result = default_tool_registry.execute(
+                                tc.name,
+                                tc.arguments,
+                                ctx=tool_ctx,
+                                mode=decision.mode,
+                            )
+                            working_messages.append(
+                                {
+                                    "role": "tool",
+                                    "tool_call_id": tc.id,
+                                    "content": tool_result,
+                                }
+                            )
+                        continue
+                    break
+            else:
+                stream_iter = llm_client.chat_stream(prompt_messages)
+                for chunk in stream_iter:
+                    prose_delta = parser.feed(chunk)
+                    if prose_delta:
+                        yield sse_event("delta", {"text": prose_delta})
 
             trailing, parsed_card = parser.finalize()
             if trailing:
@@ -266,8 +350,12 @@ def _generate_and_persist_reply(
             completed = False
             if stream_iter is not None:
                 try:
-                    for chunk in stream_iter:
-                        parser.feed(chunk)
+                    for item in stream_iter:
+                        if isinstance(item, StreamEvent):
+                            if item.kind == "text" and item.text:
+                                parser.feed(item.text)
+                        elif isinstance(item, str):
+                            parser.feed(item)
                         if time.monotonic() > deadline:
                             break
                     else:

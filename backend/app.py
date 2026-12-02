@@ -65,6 +65,19 @@ def _register_commands(app: Flask) -> None:
         persona = seed_default_personas(sync_existing=True)
         click.echo(f"Seeded persona: {persona.slug} ({persona.name})")
 
+    @app.cli.command("seed-knowledge-cards")
+    def seed_knowledge_cards_cmd():
+        """Seed or sync psychology & growth strategy cards and embed missing vectors."""
+        from agent.llm_client import LLMClient
+        from knowledge_seed import seed_knowledge_cards
+
+        llm_client = LLMClient.from_app_config(app.config)
+        stats = seed_knowledge_cards(llm_client=llm_client, embed_missing=True)
+        click.echo(
+            f"Knowledge cards synced: total={stats['total']}, created={stats['created']}, "
+            f"updated={stats['updated']}, embedded={stats['embedded']}"
+        )
+
     @app.cli.command("backfill-memory-embeddings")
     def backfill_memory_embeddings_cmd():
         """Generate 1024-d embeddings for existing non-deleted memories missing vectors."""

@@ -1,11 +1,34 @@
 # Youning（柚宁）项目进度与交接记录
 
-> 最后更新：2026-11-24  
-> 当前阶段：**Milestone 2 已完成并通过自动化验收** → 可填入阿里云百炼 `EMBEDDING_MODEL_API_KEY` 实聊体验，随后进入 **Milestone 3**。
+> 最后更新：2026-11-26  
+> 当前阶段：**Milestone 3 已完成并通过自动化验收** → 可实聊体验策略卡与思考手账卡（可选配置 Tavily/Bocha Key 体验联网查证），随后进入 **Milestone 4**。
 
 ---
 
-## 最新完成：Milestone 2（自动记忆沉淀 + `pgvector` 语义召回 + 滚动摘要）
+## 最新完成：Milestone 3（心理学方法论策略卡 + 思考手账卡片 + 有界 2 步工具 & `web_search`）
+
+> Spec 文档包：[spec.md](./specs/m3-depth-and-tools/spec.md) · [design.md](./specs/m3-depth-and-tools/design.md) · [tasks.md](./specs/m3-depth-and-tools/tasks.md)
+
+### 已落地能力（0 数据库迁移、0 新增 Python 依赖）
+- **心理学与成长方法论策略卡（`knowledge_cards` 渐进加载）**：
+  - `backend/knowledge_seed.py` + `flask --app app seed-knowledge-cards`（集成进 `start-local.sh`）：幂等预置 14 张面向大学生/硕博的高频策略卡（7 张 `unpack_*` + 7 张 `decide_*`），本地库已写入并生成 14 条 1024 维真实向量；
+  - `backend/agent/knowledge.py`：仅在 `unpack / decide` 模式下复用当轮查询向量（零额外 Embedding 成本）按 `pgvector` ≥ 0.35 召回 Top 1 注入，附带反学术书袋约束并上报 LangSmith `youning.retrieve_knowledge`。
+- **对话内「情绪梳理小卡 / 抉择思考小卡」**：
+  - `router.py` 升级四选一互斥 `suggested_card_type`（`none / choice_pills / reflection_card / decision_card`）及模式护栏；
+  - `stream_parser.py` 扩展 Pydantic v2 `ReflectionCard` / `DecisionCard` 强校验与缺省 `memory_summary` 自动生成；
+  - 前端新增 `ThinkingCard.tsx` 温暖手账组件，持久化展示并支持一键「收进记忆本」（复用 `POST /api/v1/memories` 自动向量化）。
+- **有界轻量 Tool Calling（`max_steps = 2`）+ 专业 AI 搜索 `web_search`**：
+  - `llm_client.py` 新增 `chat_stream_events()`（不调工具时零延迟直出正文，调工具时聚合流式 `delta.tool_calls`）；
+  - `agent/tools/web_search.py` 基于 `requests` 统一适配 Tavily / 博查 Bocha（6s 硬超时、单条 ≤ 260 字、总长 ≤ 1400 字、防提示词注入包裹，未配 Key 自动隐藏）；
+  - `orchestrator.py` 接入 `MAX_TOOL_STEPS = 2` 有界循环（`empathy / unpack / crisis_care` 严格 0 工具）并推送 SSE `status` 事件，前端气泡温和展示状态。
+- **验证状态**：
+  - `cd backend && ../.venv/bin/pytest -v`：**35/35 通过**（0 warnings，含 20/20 安全红线用例、策略卡分桶、思考卡流式解析、Tavily/Bocha 适配与超时降级、有界 2 步防死循环端到端测试）；
+  - `cd frontend && npm run build`：`tsc -b && vite build` 通过；
+  - `flask --app app seed-knowledge-cards` 本地库实测 14/14 向量化且二次运行幂等 0 消耗。
+
+---
+
+## 已完成：Milestone 2（自动记忆沉淀 + `pgvector` 语义召回 + 滚动摘要）
 
 > Spec 文档包：[spec.md](./specs/m2-memory/spec.md) · [design.md](./specs/m2-memory/design.md) · [tasks.md](./specs/m2-memory/tasks.md)
 

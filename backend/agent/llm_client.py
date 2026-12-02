@@ -2,12 +2,26 @@
 from dataclasses import dataclass
 import json
 import re
-from typing import Iterator, Optional, TypeVar
+from typing import Iterator, Literal, Optional, TypeVar
 from openai import OpenAI
 from pydantic import BaseModel, ValidationError
 from .tracing import wrap_openai_client
 
 TModel = TypeVar("TModel", bound=BaseModel)
+
+
+@dataclass(frozen=True)
+class ToolCallRequest:
+    id: str
+    name: str
+    arguments: str
+
+
+@dataclass(frozen=True)
+class StreamEvent:
+    kind: Literal["text", "tool_calls"]
+    text: str = ""
+    tool_calls: tuple[ToolCallRequest, ...] = ()
 
 
 class LLMError(RuntimeError):
@@ -152,6 +166,74 @@ class LLMClient:
             return response_model.model_validate(raw)
         except ValidationError as exc:
             raise LLMError(f"结构化输出校验失败 ({response_model.__name__}): {exc}") from exc
+
+    def chat_stream_events(
+        self,
+        messages: list[dict],
+        *,
+        temperature: Optional[float] = None,
+        tools: Optional[list[dict]] = None,
+    ) -> Iterator[StreamEvent]:
+        """Stream text deltas immediately while aggregating any streamed tool_calls chunks by index."""
+        spec = self.chat_spec
+        client = self._build_client(spec, "CHAT_MODEL")
+        kwargs = {
+            "model": spec.model_name,
+            "messages": messages,
+            "temperature": spec.temperature if temperature is None else temperature,
+            "stream": True,
+        }
+        if tools:
+            kwargs["tools"] = tools
+            kwargs["tool_choice"] = "auto"
+
+        accumulated: dict[int, dict[str, str]] = {}
+        try:
+            stream = client.chat.completions.create(**kwargs)
+            for chunk in stream:
+                if not getattr(chunk, "choices", None):
+                    continue
+                delta = chunk.choices[0].delta
+                text = getattr(delta, "content", None)
+                if text:
+                    yield StreamEvent(kind="text", text=text)
+
+                raw_tool_calls = getattr(delta, "tool_calls", None)
+                if raw_tool_calls:
+                    for tc in raw_tool_calls:
+                        idx = int(getattr(tc, "index", 0) or 0)
+                        bucket = accumulated.setdefault(
+                            idx,
+                            {"id": f"call_{idx}", "name": "", "arguments": ""},
+                        )
+                        tc_id = getattr(tc, "id", None)
+                        if tc_id:
+                            bucket["id"] = str(tc_id)
+                        fn = getattr(tc, "function", None)
+                        if fn is not None:
+                            fn_name = getattr(fn, "name", None)
+                            if fn_name:
+                                bucket["name"] += str(fn_name)
+                            fn_args = getattr(fn, "arguments", None)
+                            if fn_args:
+                                bucket["arguments"] += str(fn_args)
+
+            if accumulated:
+                ordered = [
+                    ToolCallRequest(
+                        id=entry["id"],
+                        name=entry["name"].strip(),
+                        arguments=entry["arguments"] or "{}",
+                    )
+                    for _, entry in sorted(accumulated.items(), key=lambda kv: kv[0])
+                    if entry["name"].strip()
+                ]
+                if ordered:
+                    yield StreamEvent(kind="tool_calls", tool_calls=tuple(ordered))
+        except LLMConfigError:
+            raise
+        except Exception as exc:
+            raise LLMError(f"流式模型调用失败: {exc}") from exc
 
     def chat_stream(
         self,

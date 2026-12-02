@@ -77,7 +77,33 @@ export interface CrisisHelpCard {
   contacts: CrisisContact[];
 }
 
-export type UiCard = ChoicePillsCard | CrisisHelpCard;
+export interface ReflectionCard {
+  type: "reflection_card";
+  title: string;
+  facts: string;
+  amplified_worry: string;
+  underlying_need: string;
+  gentle_reframe: string;
+  memory_summary?: string;
+}
+
+export interface DecisionOptionItem {
+  name: string;
+  pros: string;
+  concern: string;
+}
+
+export interface DecisionCard {
+  type: "decision_card";
+  title: string;
+  dilemma: string;
+  core_values: string[];
+  options: DecisionOptionItem[];
+  min_experiment: string;
+  memory_summary?: string;
+}
+
+export type UiCard = ChoicePillsCard | CrisisHelpCard | ReflectionCard | DecisionCard;
 
 export interface Message {
   id: string;
@@ -87,6 +113,7 @@ export interface Message {
   role: "user" | "assistant";
   content: string;
   status: "streaming" | "completed" | "interrupted";
+  status_text?: string;
   mode?: DialogueMode | null;
   mood_tag?: MoodTag | null;
   user_emotion?: string | null;
