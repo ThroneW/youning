@@ -61,6 +61,7 @@ export default function App() {
   const [profileModalOpen, setProfileModalOpen] = useState(false);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const syncTimersRef = useRef<number[]>([]);
 
   const clearSyncTimers = useCallback(() => {
@@ -161,6 +162,17 @@ export default function App() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
+
+  // Auto-grow composer textarea smoothly up to ~6 lines without half-clipping scrolled lines.
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const maxHeight = 160;
+    el.style.height = "auto";
+    const nextHeight = Math.min(el.scrollHeight, maxHeight);
+    el.style.height = `${nextHeight}px`;
+    el.style.overflowY = el.scrollHeight > maxHeight ? "auto" : "hidden";
+  }, [input]);
 
   const handleAuthSuccess = async (authedUser: User, authedProfile: UserProfile) => {
     setUser(authedUser);
@@ -425,6 +437,7 @@ export default function App() {
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void sendText(input);
@@ -650,13 +663,14 @@ export default function App() {
               </button>
 
               <textarea
+                ref={textareaRef}
                 rows={1}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
                 disabled={sending}
                 placeholder="说说此刻的想法吧…（Enter 发送，Shift+Enter 换行）"
-                className="max-h-36 min-h-[36px] flex-1 resize-none bg-transparent py-1.5 text-sm leading-relaxed text-[#2F2A25] outline-none placeholder:text-[#A89E92]"
+                className="my-1.5 min-h-[24px] flex-1 resize-none overflow-y-hidden bg-transparent text-sm leading-6 text-[#2F2A25] outline-none placeholder:text-[#A89E92]"
               />
 
               <button
