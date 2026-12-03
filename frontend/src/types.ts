@@ -134,3 +134,27 @@ export interface UserMemory {
   created_at: string | null;
   updated_at: string | null;
 }
+
+export type GraphEntityType = "User" | "Person" | "Goal" | "Situation" | "Emotion" | "Coping";
+
+export interface MemoryGraphNode {
+  id: string;
+  name: string;
+  entity_type: GraphEntityType;
+  degree: number;
+}
+
+export interface MemoryGraphEdge {
+  source: string;
+  target: string;
+  relation: string;
+  relation_label: string;
+  weight: number;
+  evidence: string;
+}
+
+export interface MemoryGraphData {
+  enabled: boolean;
+  nodes: MemoryGraphNode[];
+  edges: MemoryGraphEdge[];
+}

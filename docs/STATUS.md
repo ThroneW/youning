@@ -1,11 +1,33 @@
 # Youning（柚宁）项目进度与交接记录
 
-> 最后更新：2026-11-26  
-> 当前阶段：**Milestone 3 已完成并通过自动化验收** → 可实聊体验策略卡与思考手账卡（可选配置 Tavily/Bocha Key 体验联网查证），随后进入 **Milestone 4**。
+> 最后更新：2026-12-03  
+> 当前阶段：**Milestone 4（Neo4j + Cypher 个人成长知识图谱记忆）已完成并通过自动化与本地容器实测** → 待用户实聊体验与 Neo4j Browser 探索。
 
 ---
 
-## 最新完成：Milestone 3（心理学方法论策略卡 + 思考手账卡片 + 有界 2 步工具 & `web_search`）
+## 最新完成：Milestone 4（Neo4j + Cypher 个人成长知识图谱记忆 / Hybrid GraphRAG）
+
+> Spec 文档包：[spec.md](./specs/m4-memory-graph/spec.md) · [design.md](./specs/m4-memory-graph/design.md) · [tasks.md](./specs/m4-memory-graph/tasks.md)
+
+### 已落地能力（0 PostgreSQL 迁移，仅增官方 `neo4j` 驱动）
+- **Neo4j 侧车容器与优雅降级**：
+  - `docker-compose.yml` 新增受控内存 `neo4j:5-community`（`127.0.0.1:7475` Browser / `127.0.0.1:7688` Bolt，数据卷 `.local/volumes/neo4j`，堆上限 `512m`）；`start-local.sh` 依据 `.env` 的 `NEO4J_ENABLED` 联动托管；`/api/v1/health` 附带 `neo4j` 状态。
+- **属性图建模与参数化 Cypher 层**（`backend/agent/graph_store.py` + `backend/agent/graph_memory.py`）：
+  - 双标签建模（基类 `:Entity` + 6 类业务标签 `User / Person / Goal / Situation / Emotion / Coping`），复合唯一约束 `(user_id, entity_type, norm_name)`；
+  - 6 种白名单关系（`INVOLVES / TRIGGERS / RELIEVES / WORKS_ON / CONFLICTS_WITH / SUPPORTS`），全量参数化防 Cypher 注入；
+  - `source_memory_ids` 溯源列表 + 赫布强化（`weight = size(source_memory_ids)`）+ 精准级联遗忘（删记忆剔除 ID、归 0 删边与清孤立节点）；
+  - Hybrid 1~2 跳扩散激活召回（`pgvector` 记忆锚点 ∪ 文本实体提及），强制防 `:User` 超级节点扇出爆炸，2 秒硬超时优雅降级。
+- **全链路联动与一键重建**：
+  - 后台 `memory_extractor.py` 在 `ADD/UPDATE` 记忆后同步入图；`api/memories.py` 手动增改走 Celery `youning.sync_memory_graph` 异步入图、删除即时级联清理；新增 `GET /api/v1/memories/graph` 与 `flask --app app rebuild-memory-graph` CLI。
+- **前端暖色轻量「关系星图」Tab**（`MemoryGraphView.tsx` + `MemoryPanel.tsx`）：
+  - 右侧「她眼中的我」新增 `记忆本 | 关系星图` 双 Tab，零第三方依赖纯 SVG 星图渲染，点击节点高亮关联脉络。
+- **验证状态**：
+  - `cd backend && ../.venv/bin/pytest -v`：**40/40 通过**（0 warnings，含 20/20 安全红线用例、Cypher 参数化安全、赫布计权、级联遗忘、防超级节点与 Hybrid 召回测试）；
+  - `cd frontend && npm run build`：`tsc -b && vite build` 通过。
+
+---
+
+## 已完成：Milestone 3（心理学方法论策略卡 + 思考手账卡片 + 有界 2 步工具 & `web_search`）
 
 > Spec 文档包：[spec.md](./specs/m3-depth-and-tools/spec.md) · [design.md](./specs/m3-depth-and-tools/design.md) · [tasks.md](./specs/m3-depth-and-tools/tasks.md)
 

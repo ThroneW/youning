@@ -1,7 +1,8 @@
-import { FormEvent, useState } from "react";
-import { BookHeart, Pencil, Plus, RefreshCw, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import { BookHeart, Network, Pencil, Plus, RefreshCw, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { apiMemories } from "../api/client";
-import type { MemoryType, UserMemory, UserProfile } from "../types";
+import type { MemoryGraphData, MemoryType, UserMemory, UserProfile } from "../types";
+import { MemoryGraphView } from "./MemoryGraphView";
 
 interface Props {
   profile: UserProfile;
@@ -35,12 +36,36 @@ export function MemoryPanel({
   const [editText, setEditText] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [activeTab, setActiveTab] = useState<"notes" | "graph">("notes");
+  const [graphData, setGraphData] = useState<MemoryGraphData | null>(null);
+  const [graphLoading, setGraphLoading] = useState(false);
+
+  const loadGraph = useCallback(async () => {
+    setGraphLoading(true);
+    try {
+      const { graph } = await apiMemories.graph();
+      setGraphData(graph);
+    } catch {
+      setGraphData({ enabled: false, nodes: [], edges: [] });
+    } finally {
+      setGraphLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === "graph") {
+      void loadGraph();
+    }
+  }, [activeTab, memories.length, loadGraph]);
 
   const handleManualRefresh = async () => {
     if (refreshing) return;
     setRefreshing(true);
     try {
       await onRefreshMemories(search);
+      if (activeTab === "graph") {
+        await loadGraph();
+      }
     } finally {
       setRefreshing(false);
     }
@@ -157,31 +182,65 @@ export function MemoryPanel({
           )}
         </div>
 
-        {/* Memory notebook header */}
+        {/* Memory notebook / Star-map tab switcher */}
         <div>
-          <div className="mb-2 flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-semibold text-[#5C5349]">
-                记忆本（{memories.length}）
-              </span>
-              <button
-                type="button"
-                onClick={() => void handleManualRefresh()}
-                title="刷新记忆与档案"
-                className="rounded-full p-1 text-[#8B7F74] transition hover:bg-[#ECE4D8] hover:text-[#4F473F]"
-              >
-                <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
-              </button>
-            </div>
+          <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-[#ECE3D6] p-1">
             <button
               type="button"
-              onClick={() => setAdding((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-full bg-[#5B7A69] px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-[#4B6858]"
+              onClick={() => setActiveTab("notes")}
+              className={`rounded-lg py-1 text-xs font-medium transition ${
+                activeTab === "notes"
+                  ? "bg-[#FFFDF9] text-[#2F2A25] shadow-2xs"
+                  : "text-[#7A7066] hover:text-[#4F473F]"
+              }`}
             >
-              <Plus className="h-3 w-3" />
-              <span>记一条</span>
+              记忆本（{memories.length}）
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("graph")}
+              className={`inline-flex items-center justify-center gap-1 rounded-lg py-1 text-xs font-medium transition ${
+                activeTab === "graph"
+                  ? "bg-[#FFFDF9] text-[#2F2A25] shadow-2xs"
+                  : "text-[#7A7066] hover:text-[#4F473F]"
+              }`}
+            >
+              <Network className="h-3 w-3 text-[#5B7A69]" />
+              <span>关系星图</span>
             </button>
           </div>
+
+          {activeTab === "graph" ? (
+            <MemoryGraphView
+              graph={graphData}
+              loading={graphLoading}
+              onRefresh={loadGraph}
+            />
+          ) : (
+            <>
+              <div className="mb-2 flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-[#5C5349]">
+                    过往片段
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleManualRefresh()}
+                    title="刷新记忆与档案"
+                    className="rounded-full p-1 text-[#8B7F74] transition hover:bg-[#ECE4D8] hover:text-[#4F473F]"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAdding((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#5B7A69] px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-[#4B6858]"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>记一条</span>
+                </button>
+              </div>
 
           <div className="relative mb-3">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9B9084]" />
@@ -326,6 +385,8 @@ export function MemoryPanel({
                 </div>
               ))}
             </div>
+          )}
+            </>
           )}
         </div>
       </div>

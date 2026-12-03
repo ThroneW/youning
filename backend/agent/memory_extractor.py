@@ -10,6 +10,7 @@ from models.conversation import Conversation
 from models.memory import MEMORY_TYPES, UserMemory
 from models.message import Message
 from models.profile import UserProfile
+from .graph_memory import sync_memory_to_graph
 from .llm_client import LLMClient, LLMError
 from .memory import find_similar_memories, safe_embed_text
 from .router import RouteDecision
@@ -389,6 +390,15 @@ def apply_candidate_memories(
             )
             db.session.add(mem)
             db.session.commit()
+            sync_memory_to_graph(
+                user_id=user_id,
+                memory_id=mem.id,
+                content=mem.content,
+                emotion_tag=mem.emotion_tag,
+                memory_type=mem.memory_type,
+                llm_client=llm_client,
+                replace_existing=False,
+            )
             stats["added"] += 1
             continue
 
@@ -419,6 +429,15 @@ def apply_candidate_memories(
             )
             db.session.add(mem)
             db.session.commit()
+            sync_memory_to_graph(
+                user_id=user_id,
+                memory_id=mem.id,
+                content=mem.content,
+                emotion_tag=mem.emotion_tag,
+                memory_type=mem.memory_type,
+                llm_client=llm_client,
+                replace_existing=False,
+            )
             stats["added"] += 1
             continue
 
@@ -452,6 +471,15 @@ def apply_candidate_memories(
         else:
             target.embedding = safe_embed_text(llm_client, decision.merged_content)
         db.session.commit()
+        sync_memory_to_graph(
+            user_id=user_id,
+            memory_id=target.id,
+            content=target.content,
+            emotion_tag=target.emotion_tag,
+            memory_type=target.memory_type,
+            llm_client=llm_client,
+            replace_existing=True,
+        )
         stats["updated"] += 1
 
     return stats

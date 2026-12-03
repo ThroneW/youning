@@ -143,6 +143,12 @@ def load_app_config(testing: bool = False) -> dict:
         "WEB_SEARCH_API_KEY": "" if testing else _env("WEB_SEARCH_API_KEY", "").strip(),
         "WEB_SEARCH_TIMEOUT_SECONDS": _env_float("WEB_SEARCH_TIMEOUT_SECONDS", 6.0),
         "WEB_SEARCH_MAX_RESULTS": _env_int("WEB_SEARCH_MAX_RESULTS", 4),
+        # Optional Neo4j personal memory graph sidecar (always off in TESTING unless overridden)
+        "NEO4J_ENABLED": False if testing else _env_bool("NEO4J_ENABLED", False),
+        "NEO4J_URI": _env("NEO4J_URI", f"bolt://127.0.0.1:{_env_int('NEO4J_BOLT_PORT', 7688)}"),
+        "NEO4J_USERNAME": _env("NEO4J_USERNAME", "neo4j"),
+        "NEO4J_PASSWORD": _env("NEO4J_PASSWORD", ""),
+        "NEO4J_TIMEOUT_SECONDS": _env_float("NEO4J_TIMEOUT_SECONDS", 2.0),
         # Conversation, memory pipeline & timeouts
         "SHORT_TERM_MAX_MESSAGES": _env_int("SHORT_TERM_MAX_MESSAGES", 14),
         "MEMORY_EXTRACTION_ENABLED": (

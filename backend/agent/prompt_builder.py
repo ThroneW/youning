@@ -1,5 +1,6 @@
 """Transparent prompt assembly: core kernel + persona + mode + progressive strategy card + silent profile + memory."""
 from typing import Optional
+from .graph_memory import format_graph_relations_for_prompt
 from .router import RouteDecision
 from .safety import CRISIS_SYSTEM_PROMPT
 from .stream_parser import CARD_END, CARD_START
@@ -102,6 +103,7 @@ def build_chat_messages(
     user_text: str,
     max_history: int = 14,
     strategy_card: Optional[dict] = None,
+    graph_relations: Optional[list[dict]] = None,
 ) -> list[dict]:
     """Assemble transparent system + history + user messages for the chat model."""
     sections = [CORE_KERNEL_PROMPT, persona_system_prompt.strip()]
@@ -191,6 +193,14 @@ def build_chat_messages(
             emo = f"（情绪：{m['emotion_tag']}）" if m.get("emotion_tag") else ""
             mem_items.append(f"  * [{m.get('memory_type', 'event')}] {m['content']}{emo}")
         memory_lines.append("- 过往聊过的片段：\n" + "\n".join(mem_items))
+
+    if graph_relations and decision.risk_level != "crisis":
+        rel_lines = format_graph_relations_for_prompt(graph_relations)
+        if rel_lines:
+            memory_lines.append(
+                "- 相关联的人物、情绪与有效应对脉络（仅供内心理解全局关联，严禁说出“知识图谱/节点/关系边/权重”等工程词汇）：\n"
+                + "\n".join(rel_lines)
+            )
 
     if memory_lines:
         sections.append(

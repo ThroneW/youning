@@ -107,6 +107,58 @@ def _register_commands(app: Flask) -> None:
             f"Backfill complete: total={len(pending)}, updated={updated}, skipped_or_failed={failed}"
         )
 
+    @app.cli.command("rebuild-memory-graph")
+    @click.option("--user-email", default="", help="Optional: rebuild graph only for one user email.")
+    def rebuild_memory_graph_cmd(user_email: str):
+        """Idempotently rebuild the Neo4j personal growth graph from PostgreSQL user_memories."""
+        from agent.graph_memory import sync_memory_to_graph
+        from agent.graph_store import get_graph_store
+        from agent.llm_client import LLMClient
+        from models.memory import UserMemory
+        from models.user import User
+
+        store = get_graph_store()
+        if not store.enabled:
+            click.echo("Neo4j is disabled (NEO4J_ENABLED=false or missing NEO4J_PASSWORD).")
+            return
+        if not store.ping():
+            click.echo("Neo4j is unreachable. Please ensure youning-neo4j container is running.")
+            return
+
+        store.ensure_schema()
+        llm_client = LLMClient.from_app_config(app.config)
+
+        user_query = User.query
+        if user_email.strip():
+            user_query = user_query.filter_by(email=user_email.strip().lower())
+        users = user_query.all()
+
+        total_memories = 0
+        total_triples = 0
+        for u in users:
+            store.clear_user_graph(u.id)
+            mems = (
+                UserMemory.query.filter_by(user_id=u.id, is_deleted=False)
+                .order_by(UserMemory.created_at.asc())
+                .all()
+            )
+            for mem in mems:
+                total_memories += 1
+                total_triples += sync_memory_to_graph(
+                    user_id=u.id,
+                    memory_id=mem.id,
+                    content=mem.content,
+                    emotion_tag=mem.emotion_tag,
+                    memory_type=mem.memory_type,
+                    llm_client=llm_client,
+                    graph_store=store,
+                    replace_existing=False,
+                )
+
+        click.echo(
+            f"Memory graph rebuilt: users={len(users)}, memories={total_memories}, triples_written={total_triples}"
+        )
+
 
 def _build_default_app():
     if os.environ.get("YOUNING_SKIP_DEFAULT_APP") == "1":

@@ -17,11 +17,18 @@ set +a
 BACKEND_HOST="${BACKEND_HOST:-127.0.0.1}"
 BACKEND_PORT="${BACKEND_PORT:-5050}"
 FRONTEND_PORT="${FRONTEND_PORT:-5175}"
+NEO4J_ENABLED="${NEO4J_ENABLED:-false}"
+NEO4J_HTTP_PORT="${NEO4J_HTTP_PORT:-7475}"
 
 mkdir -p .run/logs
 
-echo "[Youning] 1/6 启动 PostgreSQL(pgvector) 与 Redis 容器..."
-docker compose up -d
+if [[ "${NEO4J_ENABLED,,}" =~ ^(1|true|yes|on)$ ]]; then
+  echo "[Youning] 1/6 启动 PostgreSQL(pgvector)、Redis 与 Neo4j 容器..."
+  docker compose up -d
+else
+  echo "[Youning] 1/6 启动 PostgreSQL(pgvector) 与 Redis 容器（Neo4j 已关闭）..."
+  docker compose up -d postgres redis
+fi
 
 echo "[Youning] 等待 PostgreSQL 就绪..."
 for _ in $(seq 1 30); do
@@ -114,6 +121,9 @@ echo "============================================================"
 echo "  Youning 已就绪！"
 echo "  前端访问地址: http://127.0.0.1:${FRONTEND_PORT}"
 echo "  后端健康检查: http://${BACKEND_HOST}:${BACKEND_PORT}/api/v1/health"
+if [[ "${NEO4J_ENABLED,,}" =~ ^(1|true|yes|on)$ ]]; then
+  echo "  Neo4j 浏览器: http://127.0.0.1:${NEO4J_HTTP_PORT}"
+fi
 echo "  Celery 日志:  ${ROOT_DIR}/.run/logs/celery.log"
 echo "  日志文件目录: ${ROOT_DIR}/.run/logs/"
 echo "============================================================"

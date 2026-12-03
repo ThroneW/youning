@@ -1,5 +1,6 @@
-"""User-controlled memory notebook CRUD (strict user_id isolation, auto-embedding & atomic deletion)."""
+"""User-controlled memory notebook CRUD & personal graph API (strict user_id isolation & atomic deletion)."""
 from flask import Blueprint, current_app, g, request
+from agent.graph_store import get_graph_store
 from agent.llm_client import LLMClient
 from agent.memory import safe_embed_text
 from extensions.ext_database import db
@@ -15,6 +16,30 @@ def _get_llm_client() -> LLMClient:
     if callable(factory):
         return factory(current_app.config)
     return LLMClient.from_app_config(current_app.config)
+
+
+def _enqueue_graph_sync(user_id, memory_id, *, replace_existing: bool = False) -> None:
+    if not current_app.config.get("MEMORY_EXTRACTION_ENABLED", False):
+        return
+    if not get_graph_store().enabled:
+        return
+    try:
+        from tasks.memory_tasks import sync_memory_graph
+
+        sync_memory_graph.delay(
+            str(user_id),
+            str(memory_id),
+            replace_existing=replace_existing,
+        )
+    except Exception as exc:
+        current_app.logger.warning("Failed to enqueue sync_memory_graph: %s", exc)
+
+
+@bp.route("/graph", methods=["GET"])
+@login_required
+def get_memory_graph():
+    graph = get_graph_store().get_user_graph(g.current_user.id)
+    return ok({"graph": graph})
 
 
 @bp.route("", methods=["GET"])
@@ -63,6 +88,7 @@ def create_memory():
     )
     db.session.add(memory)
     db.session.commit()
+    _enqueue_graph_sync(g.current_user.id, memory.id, replace_existing=False)
     return ok({"memory": memory.to_dict()}, 201)
 
 
@@ -79,12 +105,14 @@ def update_memory(mem_id: str):
         return fail("NOT_FOUND", "记忆不存在。", 404)
 
     payload = request.get_json(silent=True) or {}
+    content_changed = False
     if "content" in payload:
         content = str(payload.get("content") or "").strip()
         if not content or len(content) > 500:
             return fail("INVALID_CONTENT", "记忆内容需在 1 到 500 字之间。", 400)
         memory.content = content
         memory.embedding = safe_embed_text(_get_llm_client(), content)
+        content_changed = True
     if "memory_type" in payload:
         mem_type = str(payload.get("memory_type") or "").strip()
         if mem_type not in MEMORY_TYPES:
@@ -100,6 +128,8 @@ def update_memory(mem_id: str):
             pass
 
     db.session.commit()
+    if content_changed:
+        _enqueue_graph_sync(g.current_user.id, memory.id, replace_existing=True)
     return ok({"memory": memory.to_dict()})
 
 
@@ -119,4 +149,6 @@ def delete_memory(mem_id: str):
     memory.is_deleted = True
     memory.embedding = None
     db.session.commit()
+    # Immediately cascade-prune provenance in Neo4j (graceful no-op if disabled).
+    get_graph_store().remove_memory_provenance(user_id=g.current_user.id, memory_id=memory.id)
     return ok({"deleted": True})

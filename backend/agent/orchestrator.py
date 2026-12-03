@@ -9,6 +9,7 @@ from models.base import utcnow
 from models.conversation import Conversation
 from models.message import Message
 from models.profile import UserProfile
+from .graph_store import get_graph_store
 from .knowledge import retrieve_strategy_card
 from .llm_client import LLMClient, LLMConfigError, LLMError, StreamEvent
 from .memory import build_memory_query, retrieve_relevant_memories, safe_embed_text
@@ -169,11 +170,18 @@ def _generate_and_persist_reply(
             query_vec = safe_embed_text(llm_client, query_text)
 
         memories: list[dict] = []
+        graph_relations: list[dict] = []
         if decision.need_memory and decision.risk_level != "crisis":
             memories = retrieve_relevant_memories(
                 conversation.user_id,
                 query_embedding=query_vec,
                 limit=5,
+            )
+            graph_relations = get_graph_store().retrieve_graph_context(
+                user_id=conversation.user_id,
+                query_text=user_msg.content,
+                seed_memory_ids=[m["id"] for m in memories if m.get("id")],
+                limit=6,
             )
 
         strategy_card: Optional[dict] = None
@@ -193,6 +201,7 @@ def _generate_and_persist_reply(
             profile=profile.to_dict() if profile else None,
             running_summary=conversation.running_summary or "",
             memories=memories,
+            graph_relations=graph_relations,
             history=history,
             user_text=user_msg.content,
             max_history=max_history,

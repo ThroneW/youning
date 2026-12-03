@@ -3,9 +3,11 @@ import logging
 import uuid
 from celery import shared_task
 from flask import current_app
+from agent.graph_memory import sync_memory_to_graph
 from agent.llm_client import LLMClient
 from agent.memory_extractor import run_post_turn_memory_pipeline
 from extensions.ext_redis import redis_ext
+from models.memory import UserMemory
 
 logger = logging.getLogger(__name__)
 
@@ -52,3 +54,35 @@ def extract_turn_memories(
         summary_batch_size=summary_batch_size,
         redis_client=redis_ext.client,
     )
+
+
+@shared_task(name="youning.sync_memory_graph", ignore_result=True, max_retries=1)
+def sync_memory_graph(
+    user_id: str,
+    memory_id: str,
+    replace_existing: bool = False,
+) -> dict:
+    """Async Celery task to sync a manually created or edited memory into Neo4j."""
+    try:
+        user_uuid = uuid.UUID(str(user_id))
+        memory_uuid = uuid.UUID(str(memory_id))
+    except (ValueError, TypeError) as exc:
+        logger.warning("Invalid UUID passed to sync_memory_graph: %s", exc)
+        return {"status": "invalid_uuid", "written": 0}
+
+    memory = UserMemory.query.filter_by(
+        id=memory_uuid, user_id=user_uuid, is_deleted=False
+    ).first()
+    if memory is None:
+        return {"status": "missing_memory", "written": 0}
+
+    written = sync_memory_to_graph(
+        user_id=user_uuid,
+        memory_id=memory.id,
+        content=memory.content,
+        emotion_tag=memory.emotion_tag,
+        memory_type=memory.memory_type,
+        llm_client=_resolve_llm_client(),
+        replace_existing=bool(replace_existing),
+    )
+    return {"status": "ok", "written": written}

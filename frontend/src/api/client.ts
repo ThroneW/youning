@@ -1,6 +1,7 @@
 import type {
   Conversation,
   DialogueMode,
+  MemoryGraphData,
   MemoryType,
   Message,
   MoodTag,
@@ -121,6 +122,7 @@ export const apiMemories = {
     requestJson<{ deleted: boolean }>(`/api/v1/memories/${id}`, {
       method: "DELETE",
     }),
+  graph: () => requestJson<{ graph: MemoryGraphData }>("/api/v1/memories/graph"),
 };
 
 export interface StreamCallbacks {

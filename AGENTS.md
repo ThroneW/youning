@@ -21,9 +21,9 @@
 
 ## 3. 已拍板的技术选型与工程规范
 
-- **基础设施**：Docker Compose 仅 2 容器——`pgvector/pgvector:pg16`（端口 `5435`）+ `redis:7-alpine`（端口 `6385`），刻意避开本机其他项目的 `5432`/`6379`/`5000`。
-- **后端**：`Flask + SQLAlchemy + Alembic + Celery + pgvector`（Python 3.12，虚拟环境 `.venv`，API 监听 `127.0.0.1:5050`）。
-- **向量方案**：统一使用 PostgreSQL + `pgvector`（`Vector(1024)` + HNSW 余弦索引），不引入 Milvus，确保关系数据与向量同事务强一致（用户删除记忆即原子彻底遗忘）。
+- **基础设施**：Docker Compose 轻量托管——`pgvector/pgvector:pg16`（端口 `5435`）+ `redis:7-alpine`（端口 `6385`）+ 可选 `neo4j:5-community`（端口 `7475` Browser / `7688` Bolt，由 `.env` 中 `NEO4J_ENABLED` 控制），刻意避开本机默认端口。
+- **后端**：`Flask + SQLAlchemy + Alembic + Celery + pgvector + 可选 Neo4j(Cypher)`（Python 3.12，虚拟环境 `.venv`，API 监听 `127.0.0.1:5050`）。
+- **向量与图谱方案**：以 PostgreSQL + `pgvector`（`Vector(1024)` + HNSW 余弦索引）作为唯一真相源，叠加可插拔 Neo4j 个人关系侧车（Hybrid GraphRAG，所有边绑定 `source_memory_ids` 与 `user_id`；用户删记忆即 PG 原子遗忘 + Neo4j 级联清边清孤立节点）。
 - **Agent 编排**：坚持**原生 Python 轻量管线 + 官方 `openai` SDK（Chat Completions 兼容协议）+ `pydantic` v2 结构化校验 + 可开关 `langsmith` 链路追踪**，不引入重度 LangChain 黑盒；工具调用走 Pydantic 驱动的 `@tool` 装饰器（`backend/agent/tools/registry.py`，支持 `ToolContext` 服务端注入与 `allowed_modes` 门控），LangSmith 默认关闭（调试期按需开启，测试期强制禁用）。
 - **模型配置全解耦**：所有模型端点与 Key 均从根目录 `.env` 读取，绝不硬编码密钥：
   - 主对话 & 轻路由：默认 DeepSeek（如 `deepseek v4.1 flash`）
