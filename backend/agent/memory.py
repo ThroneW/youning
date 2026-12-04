@@ -4,11 +4,17 @@ import logging
 import math
 from typing import Optional
 import uuid
+from flask import current_app, has_app_context
 from models.memory import UserMemory
 from .llm_client import LLMClient, LLMConfigError, LLMError
 from .tracing import trace_span
 
 logger = logging.getLogger(__name__)
+
+# Calibrated defaults for DashScope text-embedding-v4 (overridable via Flask config / .env).
+DEFAULT_MIN_SIMILARITY = 0.50
+DEFAULT_RELATIVE_MARGIN = 0.20
+DEFAULT_GRAPH_SEED_LIMIT = 3
 
 
 def _time_decay_score(happened_at: Optional[datetime], half_life_days: float = 45.0) -> float:
@@ -63,21 +69,49 @@ def safe_embed_text(llm_client: Optional[LLMClient], text: str) -> Optional[list
             return None
 
 
+def _resolve_retrieval_thresholds(
+    min_similarity: Optional[float],
+    relative_margin: Optional[float],
+) -> tuple[float, float]:
+    if min_similarity is None:
+        if has_app_context():
+            resolved_min = float(current_app.config.get("MEMORY_MIN_SIMILARITY", DEFAULT_MIN_SIMILARITY))
+        else:
+            resolved_min = DEFAULT_MIN_SIMILARITY
+    else:
+        resolved_min = float(min_similarity)
+
+    if relative_margin is None:
+        if has_app_context():
+            resolved_margin = float(current_app.config.get("MEMORY_RELATIVE_MARGIN", DEFAULT_RELATIVE_MARGIN))
+        else:
+            resolved_margin = DEFAULT_RELATIVE_MARGIN
+    else:
+        resolved_margin = float(relative_margin)
+
+    return max(0.0, resolved_min), max(0.0, resolved_margin)
+
+
 def retrieve_relevant_memories(
     user_id: uuid.UUID,
     query_embedding: Optional[list[float]] = None,
     limit: int = 5,
-    min_similarity: float = 0.32,
+    min_similarity: Optional[float] = None,
+    relative_margin: Optional[float] = None,
 ) -> list[dict]:
-    """Retrieve top relevant memories for a user with strict semantic purity.
+    """Retrieve top relevant memories for a user with absolute + relative semantic purity gating.
 
     - When `query_embedding` is provided AND the user already has embedded memories:
-      runs PostgreSQL + pgvector cosine search and re-ranks with
-      `0.65 * similarity + 0.20 * importance + 0.15 * time_decay`.
-      Returns `[]` if nothing passes `min_similarity` (never pollutes prompt with unrelated notes).
+      1) runs PostgreSQL + pgvector cosine search;
+      2) enforces absolute floor `min_similarity` (blocks unrelated small-talk cold leakage);
+      3) applies relative margin drop `effective_floor = max(min_similarity, top1_sim - relative_margin)`
+         when both thresholds > 0 (prunes low-confidence long-tail distractors when Top-1 is decisive);
+      4) re-ranks surviving memories with `0.65 * similarity + 0.20 * importance + 0.15 * time_decay`.
+      Returns `[]` if nothing passes `effective_floor`.
     - When `query_embedding` is None (unconfigured/degraded) OR user has zero embedded memories yet:
       falls back gracefully to importance + recency ranking.
     """
+    resolved_min, resolved_margin = _resolve_retrieval_thresholds(min_similarity, relative_margin)
     with trace_span(
         "youning.retrieve_memories",
         run_type="retriever",
@@ -85,7 +119,8 @@ def retrieve_relevant_memories(
             "user_id": str(user_id),
             "has_query_embedding": query_embedding is not None,
             "limit": limit,
-            "min_similarity": min_similarity,
+            "min_similarity": resolved_min,
+            "relative_margin": resolved_margin,
         },
     ) as run:
         base_query = UserMemory.query.filter_by(user_id=user_id, is_deleted=False)
@@ -104,12 +139,20 @@ def retrieve_relevant_memories(
                     .limit(max(15, limit * 3))
                     .all()
                 )
+                top_raw_sim = max((float(sim or 0.0) for _, sim in rows), default=0.0)
+                if resolved_min > 0.0 and resolved_margin > 0.0 and top_raw_sim >= resolved_min:
+                    effective_min_sim = max(resolved_min, top_raw_sim - resolved_margin)
+                else:
+                    effective_min_sim = resolved_min
+
                 scored = []
-                top_raw_sim = 0.0
+                pruned_by_margin = 0
                 for memory, sim in rows:
                     similarity = float(sim or 0.0)
-                    top_raw_sim = max(top_raw_sim, similarity)
-                    if similarity < min_similarity:
+                    if similarity < resolved_min:
+                        continue
+                    if similarity < effective_min_sim:
+                        pruned_by_margin += 1
                         continue
                     decay = _time_decay_score(memory.happened_at)
                     score = 0.65 * similarity + 0.20 * float(memory.importance) + 0.15 * decay
@@ -121,6 +164,8 @@ def retrieve_relevant_memories(
                         "count": len(results),
                         "strategy": "pgvector_hybrid",
                         "top_similarity": round(top_raw_sim, 4),
+                        "effective_min_similarity": round(effective_min_sim, 4),
+                        "pruned_by_margin": pruned_by_margin,
                     }
                 )
                 return results

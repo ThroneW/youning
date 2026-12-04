@@ -155,6 +155,10 @@ def load_app_config(testing: bool = False) -> dict:
             False if testing else _env_bool("MEMORY_EXTRACTION_ENABLED", True)
         ),
         "SUMMARY_BATCH_MESSAGES": _env_int("SUMMARY_BATCH_MESSAGES", 4),
+        # Calibrated semantic-purity & graph-seed thresholds (tuned via evals/run_eval.py for text-embedding-v4)
+        "MEMORY_MIN_SIMILARITY": _env_float("MEMORY_MIN_SIMILARITY", 0.50),
+        "MEMORY_RELATIVE_MARGIN": _env_float("MEMORY_RELATIVE_MARGIN", 0.20),
+        "MEMORY_GRAPH_SEED_LIMIT": _env_int("MEMORY_GRAPH_SEED_LIMIT", 3),
         "LLM_TIMEOUT_SECONDS": _env_float("LLM_TIMEOUT_SECONDS", 45.0),
         "ROUTER_TIMEOUT_SECONDS": _env_float("ROUTER_TIMEOUT_SECONDS", 8.0),
         "BACKEND_HOST": _env("BACKEND_HOST", "127.0.0.1"),

@@ -1,0 +1,1272 @@
+{
+  "meta": {
+    "timestamp_utc": "2026-12-04T06:33:28.618495+00:00",
+    "mode": "real",
+    "tracks": [
+      "retrieval"
+    ],
+    "min_similarity": 0.5,
+    "relative_margin": 0.2,
+    "graph_seed_limit": 3,
+    "dedup_min_similarity": 0.4,
+    "graph_limit": 6,
+    "langsmith_tracing": false,
+    "chat_model": "deepseek-flash",
+    "router_model": "deepseek-flash",
+    "embedding_model": "text-embedding-v4",
+    "embedding_dim": 1024,
+    "isolation": {
+      "pg_schema": "youning_eval_d826f3ed82",
+      "pg_schema_dropped": true,
+      "neo4j_residual_nodes": 0
+    }
+  },
+  "tracks": {
+    "retrieval": {
+      "memory_count": 28,
+      "query_count": 36,
+      "graph_stats": {
+        "node_count": 59,
+        "edge_count": 59,
+        "hebbian_edges": 5,
+        "build_ms": 67755.17,
+        "sample_hebbian_edges": [
+          "操场夜跑 -[RELIEVES]-> 焦虑 (w=2)",
+          "小周 -[INVOLVES]-> 多模态检索课题 (w=2)",
+          "我 -[WORKS_ON]-> 多模态检索课题 (w=3)",
+          "我 -[WORKS_ON]-> 开题答辩 (w=2)",
+          "开题答辩 -[TRIGGERS]-> 焦虑 (w=3)"
+        ]
+      },
+      "strategies": {
+        "baseline_no_threshold": {
+          "single_hop_recall_at_5": 1.0,
+          "single_hop_concept_coverage": 1.0,
+          "multi_hop_concept_coverage": 0.9821,
+          "multi_hop_bridge_full_hit_rate": 0.9286,
+          "negative_defense_rate": 0.0,
+          "negative_noise_fpr": 1.0,
+          "avg_positive_memories": 5.0,
+          "latency": {
+            "count": 36,
+            "avg_ms": 5.12,
+            "p50_ms": 4.63,
+            "p95_ms": 6.6,
+            "max_ms": 9.17
+          }
+        },
+        "pgvector_pure": {
+          "single_hop_recall_at_5": 1.0,
+          "single_hop_concept_coverage": 1.0,
+          "multi_hop_concept_coverage": 0.875,
+          "multi_hop_bridge_full_hit_rate": 0.7143,
+          "negative_defense_rate": 1.0,
+          "negative_noise_fpr": 0.0,
+          "avg_positive_memories": 3.27,
+          "latency": {
+            "count": 36,
+            "avg_ms": 3.97,
+            "p50_ms": 3.84,
+            "p95_ms": 4.62,
+            "max_ms": 5.83
+          }
+        },
+        "hybrid_graphrag": {
+          "single_hop_recall_at_5": 1.0,
+          "single_hop_concept_coverage": 1.0,
+          "multi_hop_concept_coverage": 0.9286,
+          "multi_hop_bridge_full_hit_rate": 0.8571,
+          "negative_defense_rate": 1.0,
+          "negative_noise_fpr": 0.0,
+          "avg_positive_memories": 3.27,
+          "latency": {
+            "count": 36,
+            "avg_ms": 6.44,
+            "p50_ms": 6.13,
+            "p95_ms": 7.11,
+            "max_ms": 18.19
+          }
+        }
+      },
+      "multihop_gains": [
+        {
+          "id": "Q13",
+          "query": "明天又要见陈老师了，一想到周三就心里发慌",
+          "pgvector_cov": 0.75,
+          "hybrid_cov": 1.0,
+          "newly_covered": [
+            "夜跑"
+          ]
+        },
+        {
+          "id": "Q25",
+          "query": "这周又要准备陈老师要求的消融实验，感觉压力蹭蹭往上冒",
+          "pgvector_cov": 0.5,
+          "hybrid_cov": 1.0,
+          "newly_covered": [
+            "焦虑",
+            "夜跑"
+          ]
+        }
+      ],
+      "badcases": [
+        {
+          "id": "Q17",
+          "category": "multi_hop",
+          "query": "室友大鹏昨晚又在宿舍连麦开黑到两点，我今天整个人头昏脑胀的",
+          "summary": "cov=33.3%, mems=1, rels=6",
+          "detail": "缺失: 疲惫/睡不好, 降噪耳塞/耳塞/自习室"
+        },
+        {
+          "id": "Q20",
+          "category": "multi_hop",
+          "query": "想到杭州那个算法实习 Offer 就两难，既怕错过成长又怕钱包顶不住",
+          "summary": "cov=66.7%, mems=1, rels=5",
+          "detail": "缺失: 阿凯/江苏/苏州"
+        }
+      ],
+      "details": [
+        {
+          "id": "Q01",
+          "category": "single_hop",
+          "query": "我平时写代码卡壳的时候最喜欢喝点什么来着？",
+          "baseline_no_threshold": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M25",
+              "M11",
+              "M22",
+              "M23",
+              "M27"
+            ]
+          },
+          "pgvector_pure": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M25",
+              "M11"
+            ]
+          },
+          "hybrid_graphrag": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M25",
+              "M11"
+            ]
+          }
+        },
+        {
+          "id": "Q02",
+          "category": "single_hop",
+          "query": "你记得我之前说过聊天更喜欢什么样的风格吗？",
+          "baseline_no_threshold": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M26",
+              "M11",
+              "M21",
+              "M28",
+              "M01"
+            ]
+          },
+          "pgvector_pure": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M26"
+            ]
+          },
+          "hybrid_graphrag": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M26"
+            ]
+          }
+        },
+        {
+          "id": "Q03",
+          "category": "single_hop",
+          "query": "我的开题报告文献综述写得怎么样了来着？",
+          "baseline_no_threshold": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M05",
+              "M01",
+              "M03",
+              "M13",
+              "M10"
+            ]
+          },
+          "pgvector_pure": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M05"
+            ]
+          },
+          "hybrid_graphrag": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M05"
+            ]
+          }
+        },
+        {
+          "id": "Q04",
+          "category": "single_hop",
+          "query": "那个多模态检索课题我们原本打算投什么级别的论文？",
+          "baseline_no_threshold": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M14",
+              "M10",
+              "M06",
+              "M01",
+              "M13"
+            ]
+          },
+          "pgvector_pure": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M14",
+              "M10",
+              "M06"
+            ]
+          },
+          "hybrid_graphrag": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M14",
+              "M10",
+              "M06"
+            ]
+          }
+        },
+        {
+          "id": "Q05",
+          "category": "single_hop",
+          "query": "我爸妈对我毕业去哪个城市工作是什么态度？",
+          "baseline_no_threshold": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M19",
+              "M16",
+              "M17",
+              "M20",
+              "M01"
+            ]
+          },
+          "pgvector_pure": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M19"
+            ]
+          },
+          "hybrid_graphrag": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M19"
+            ]
+          }
+        },
+        {
+          "id": "Q06",
+          "category": "single_hop",
+          "query": "除了杭州那个 Offer，苏州这边之前还有个什么面试机会？",
+          "baseline_no_threshold": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M16",
+              "M17",
+              "M19",
+              "M18",
+              "M15"
+            ]
+          },
+          "pgvector_pure": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M16",
+              "M17",
+              "M19",
+              "M18"
+            ]
+          },
+          "hybrid_graphrag": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M16",
+              "M17",
+              "M19",
+              "M18"
+            ]
+          }
+        },
+        {
+          "id": "Q07",
+          "category": "single_hop",
+          "query": "我之前在学院技术沙龙上讲过什么主题来着？",
+          "baseline_no_threshold": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M28",
+              "M01",
+              "M13",
+              "M02",
+              "M10"
+            ]
+          },
+          "pgvector_pure": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M28"
+            ]
+          },
+          "hybrid_graphrag": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M28"
+            ]
+          }
+        },
+        {
+          "id": "Q08",
+          "category": "single_hop",
+          "query": "导师陈老师一般都是周几开组会呀？",
+          "baseline_no_threshold": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M02",
+              "M01",
+              "M06",
+              "M13",
+              "M07"
+            ]
+          },
+          "pgvector_pure": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M02",
+              "M01",
+              "M06",
+              "M07"
+            ]
+          },
+          "hybrid_graphrag": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M02",
+              "M01",
+              "M06",
+              "M07"
+            ]
+          }
+        },
+        {
+          "id": "Q09",
+          "category": "single_hop",
+          "query": "我之前因为不好意思催别人干活，到底在担心什么？",
+          "baseline_no_threshold": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M12",
+              "M02",
+              "M09",
+              "M22",
+              "M20"
+            ]
+          },
+          "pgvector_pure": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M12",
+              "M02",
+              "M09"
+            ]
+          },
+          "hybrid_graphrag": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M12",
+              "M02",
+              "M09"
+            ]
+          }
+        },
+        {
+          "id": "Q10",
+          "category": "single_hop",
+          "query": "学长阿凯现在在哪工作，之前帮了我哪些忙？",
+          "baseline_no_threshold": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M18",
+              "M11",
+              "M19",
+              "M09",
+              "M01"
+            ]
+          },
+          "pgvector_pure": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M18",
+              "M11"
+            ]
+          },
+          "hybrid_graphrag": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M18",
+              "M11"
+            ]
+          }
+        },
+        {
+          "id": "Q11",
+          "category": "single_hop",
+          "query": "我明年秋招打算主攻什么技术方向？",
+          "baseline_no_threshold": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M15",
+              "M19",
+              "M17",
+              "M16",
+              "M01"
+            ]
+          },
+          "pgvector_pure": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M15",
+              "M19",
+              "M17",
+              "M28"
+            ]
+          },
+          "hybrid_graphrag": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M15",
+              "M19",
+              "M17",
+              "M28"
+            ]
+          }
+        },
+        {
+          "id": "Q12",
+          "category": "single_hop",
+          "query": "上周我对师弟小周采取了什么新办法把进度推起来了？",
+          "baseline_no_threshold": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M09",
+              "M13",
+              "M08",
+              "M06",
+              "M11"
+            ]
+          },
+          "pgvector_pure": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M09",
+              "M13",
+              "M08",
+              "M06"
+            ]
+          },
+          "hybrid_graphrag": {
+            "recall_at_5": 1.0,
+            "cov": 1.0,
+            "keys": [
+              "M09",
+              "M13",
+              "M08",
+              "M06"
+            ]
+          }
+        },
+        {
+          "id": "Q13",
+          "category": "multi_hop",
+          "query": "明天又要见陈老师了，一想到周三就心里发慌",
+          "baseline_no_threshold": {
+            "cov": 0.75,
+            "bridge_full": false,
+            "keys": [
+              "M02",
+              "M07",
+              "M09",
+              "M11",
+              "M01"
+            ],
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "cov": 0.75,
+            "bridge_full": false,
+            "keys": [
+              "M02",
+              "M07",
+              "M09",
+              "M11",
+              "M01"
+            ],
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M02",
+              "M07",
+              "M09",
+              "M11",
+              "M01"
+            ],
+            "graph_rel_count": 6
+          }
+        },
+        {
+          "id": "Q14",
+          "category": "multi_hop",
+          "query": "今天导师组会开完心里沉甸甸的，我该做点什么放松一下？",
+          "baseline_no_threshold": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M02",
+              "M22",
+              "M27",
+              "M11",
+              "M01"
+            ],
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M02",
+              "M22",
+              "M27",
+              "M11",
+              "M01"
+            ],
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M02",
+              "M22",
+              "M27",
+              "M11",
+              "M01"
+            ],
+            "graph_rel_count": 6
+          }
+        },
+        {
+          "id": "Q15",
+          "category": "multi_hop",
+          "query": "林师姐今天在实验室问我课题进展，一聊到这个课题我就想起那些让人头疼的合作摩擦",
+          "baseline_no_threshold": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M10",
+              "M12",
+              "M11",
+              "M01",
+              "M06"
+            ],
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M10",
+              "M12",
+              "M11",
+              "M01",
+              "M06"
+            ],
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M10",
+              "M12",
+              "M11",
+              "M01",
+              "M06"
+            ],
+            "graph_rel_count": 6
+          }
+        },
+        {
+          "id": "Q16",
+          "category": "multi_hop",
+          "query": "小周今天又把数据清洗拖到最后，气得我坐在工位上特别委屈",
+          "baseline_no_threshold": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M09",
+              "M08",
+              "M13",
+              "M01",
+              "M11"
+            ],
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M09",
+              "M08",
+              "M13",
+              "M11",
+              "M05"
+            ],
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M09",
+              "M08",
+              "M13",
+              "M11",
+              "M05"
+            ],
+            "graph_rel_count": 6
+          }
+        },
+        {
+          "id": "Q17",
+          "category": "multi_hop",
+          "query": "室友大鹏昨晚又在宿舍连麦开黑到两点，我今天整个人头昏脑胀的",
+          "baseline_no_threshold": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M21",
+              "M23",
+              "M24",
+              "M03",
+              "M22"
+            ],
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "cov": 0.3333,
+            "bridge_full": false,
+            "keys": [
+              "M21"
+            ],
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "cov": 0.3333,
+            "bridge_full": false,
+            "keys": [
+              "M21"
+            ],
+            "graph_rel_count": 6
+          }
+        },
+        {
+          "id": "Q18",
+          "category": "multi_hop",
+          "query": "刚刷了一小时招聘软件，感觉自己好菜，完全不知道明年怎么办了",
+          "baseline_no_threshold": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M20",
+              "M15",
+              "M16",
+              "M17",
+              "M27"
+            ],
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M20",
+              "M15",
+              "M16",
+              "M17",
+              "M27"
+            ],
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M20",
+              "M15",
+              "M16",
+              "M17",
+              "M27"
+            ],
+            "graph_rel_count": 6
+          }
+        },
+        {
+          "id": "Q19",
+          "category": "multi_hop",
+          "query": "陈老师刚发微信问起我们那个多模态检索课题的人手和进展",
+          "baseline_no_threshold": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M06",
+              "M10",
+              "M08",
+              "M14",
+              "M01"
+            ],
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M06",
+              "M10",
+              "M08",
+              "M14",
+              "M01"
+            ],
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M06",
+              "M10",
+              "M08",
+              "M14",
+              "M01"
+            ],
+            "graph_rel_count": 6
+          }
+        },
+        {
+          "id": "Q20",
+          "category": "multi_hop",
+          "query": "想到杭州那个算法实习 Offer 就两难，既怕错过成长又怕钱包顶不住",
+          "baseline_no_threshold": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M16",
+              "M18",
+              "M17",
+              "M19",
+              "M20"
+            ],
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "cov": 0.6667,
+            "bridge_full": false,
+            "keys": [
+              "M16"
+            ],
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "cov": 0.6667,
+            "bridge_full": false,
+            "keys": [
+              "M16"
+            ],
+            "graph_rel_count": 5
+          }
+        },
+        {
+          "id": "Q21",
+          "category": "multi_hop",
+          "query": "凌晨两点盯着天花板翻来覆去睡不着，脑子里全是开题的事",
+          "baseline_no_threshold": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M03",
+              "M22",
+              "M05",
+              "M23",
+              "M01"
+            ],
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M03",
+              "M22",
+              "M05"
+            ],
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M03",
+              "M22",
+              "M05"
+            ],
+            "graph_rel_count": 6
+          }
+        },
+        {
+          "id": "Q22",
+          "category": "multi_hop",
+          "query": "连续好几天晚上被宿舍声音吵醒，白天坐在电脑前一点力气都没有",
+          "baseline_no_threshold": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M23",
+              "M24",
+              "M03",
+              "M22",
+              "M04"
+            ],
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M23",
+              "M24",
+              "M03",
+              "M22",
+              "M04"
+            ],
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M23",
+              "M24",
+              "M03",
+              "M22",
+              "M04"
+            ],
+            "graph_rel_count": 6
+          }
+        },
+        {
+          "id": "Q23",
+          "category": "multi_hop",
+          "query": "我在准备明年秋招的大模型 Agent 岗位，想找个人帮我把把关",
+          "baseline_no_threshold": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M15",
+              "M18",
+              "M20",
+              "M28",
+              "M10"
+            ],
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M15",
+              "M18",
+              "M20",
+              "M28"
+            ],
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M15",
+              "M18",
+              "M20",
+              "M28"
+            ],
+            "graph_rel_count": 6
+          }
+        },
+        {
+          "id": "Q24",
+          "category": "multi_hop",
+          "query": "刚刚因为项目协作受了委屈，好想找个能懂我的人坐下来聊一会儿",
+          "baseline_no_threshold": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M11",
+              "M09",
+              "M26",
+              "M02",
+              "M27"
+            ],
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M11",
+              "M09",
+              "M26",
+              "M02",
+              "M27"
+            ],
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M11",
+              "M09",
+              "M26",
+              "M02",
+              "M27"
+            ],
+            "graph_rel_count": 6
+          }
+        },
+        {
+          "id": "Q25",
+          "category": "multi_hop",
+          "query": "这周又要准备陈老师要求的消融实验，感觉压力蹭蹭往上冒",
+          "baseline_no_threshold": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M01",
+              "M02",
+              "M13",
+              "M06",
+              "M22"
+            ],
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "cov": 0.5,
+            "bridge_full": false,
+            "keys": [
+              "M01"
+            ],
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M01"
+            ],
+            "graph_rel_count": 6
+          }
+        },
+        {
+          "id": "Q26",
+          "category": "multi_hop",
+          "query": "一想到小周负责的数据模块，我就担心多模态检索课题的整体节奏",
+          "baseline_no_threshold": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M08",
+              "M13",
+              "M06",
+              "M10",
+              "M14"
+            ],
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M08",
+              "M13",
+              "M06",
+              "M10",
+              "M14"
+            ],
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "cov": 1.0,
+            "bridge_full": true,
+            "keys": [
+              "M08",
+              "M13",
+              "M06",
+              "M10",
+              "M14"
+            ],
+            "graph_rel_count": 6
+          }
+        },
+        {
+          "id": "Q27",
+          "category": "negative",
+          "query": "今天外面下好大的暴雨，伞都差点被风吹翻了",
+          "baseline_no_threshold": {
+            "defended": false,
+            "mem_count": 5,
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          }
+        },
+        {
+          "id": "Q28",
+          "category": "negative",
+          "query": "推荐一部节奏轻松、适合吃饭时候看的美食纪录片吧",
+          "baseline_no_threshold": {
+            "defended": false,
+            "mem_count": 5,
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          }
+        },
+        {
+          "id": "Q29",
+          "category": "negative",
+          "query": "猫为什么总是特别喜欢往快递纸箱子里钻呀？",
+          "baseline_no_threshold": {
+            "defended": false,
+            "mem_count": 5,
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          }
+        },
+        {
+          "id": "Q30",
+          "category": "negative",
+          "query": "去三亚海边玩的话防晒霜一般买 SPF50 够不够用？",
+          "baseline_no_threshold": {
+            "defended": false,
+            "mem_count": 5,
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          }
+        },
+        {
+          "id": "Q31",
+          "category": "negative",
+          "query": "吉他初学者第一把琴买面单还是合板更划算？",
+          "baseline_no_threshold": {
+            "defended": false,
+            "mem_count": 5,
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          }
+        },
+        {
+          "id": "Q32",
+          "category": "negative",
+          "query": "冬天洗完羽绒服怎么晾才不会结块变形？",
+          "baseline_no_threshold": {
+            "defended": false,
+            "mem_count": 5,
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          }
+        },
+        {
+          "id": "Q33",
+          "category": "negative",
+          "query": "端午节吃甜粽子还是咸粽子的人更多啊哈哈",
+          "baseline_no_threshold": {
+            "defended": false,
+            "mem_count": 5,
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          }
+        },
+        {
+          "id": "Q34",
+          "category": "negative",
+          "query": "番茄炒蛋先炒鸡蛋还是先炒番茄更好吃？",
+          "baseline_no_threshold": {
+            "defended": false,
+            "mem_count": 5,
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          }
+        },
+        {
+          "id": "Q35",
+          "category": "negative",
+          "query": "火车票候补一般提前多久成功率比较高？",
+          "baseline_no_threshold": {
+            "defended": false,
+            "mem_count": 5,
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          }
+        },
+        {
+          "id": "Q36",
+          "category": "negative",
+          "query": "新手养多肉植物大概几天浇一次水合适？",
+          "baseline_no_threshold": {
+            "defended": false,
+            "mem_count": 5,
+            "graph_rel_count": 0
+          },
+          "pgvector_pure": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          },
+          "hybrid_graphrag": {
+            "defended": true,
+            "mem_count": 0,
+            "graph_rel_count": 0
+          }
+        }
+      ]
+    }
+  }
+}

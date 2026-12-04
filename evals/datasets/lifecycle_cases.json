@@ -1,0 +1,239 @@
+{
+  "extraction_cases": [
+    {
+      "id": "E01",
+      "expected_extract": true,
+      "route_mode": "decide",
+      "need_memory": true,
+      "history": [],
+      "user_text": "我这学期下定决心要冲刺雅思 7.5 分，打算明年申请新加坡国立大学的交换项目。",
+      "assistant_text": "这个目标很清晰呀，准备先把听力和写作哪一块提上日程呢？",
+      "expected_keywords": ["雅思", "新加坡", "交换"]
+    },
+    {
+      "id": "E02",
+      "expected_extract": true,
+      "route_mode": "daily",
+      "need_memory": true,
+      "history": [],
+      "user_text": "我发现每次情绪特别乱的时候，一个人骑单车沿河绕一圈比待在屋里刷手机管用多了。",
+      "assistant_text": "吹着河风骑一圈确实很容易把脑子里的杂音吹散，这个解压方式很适合你呀。",
+      "expected_keywords": ["骑单车", "骑车", "沿河", "解压"]
+    },
+    {
+      "id": "E03",
+      "expected_extract": true,
+      "route_mode": "empathy",
+      "need_memory": true,
+      "history": [],
+      "user_text": "昨晚因为实验数据署名的事和同门陆明闹得很不愉快，今天在实验室见面谁也没理谁。",
+      "assistant_text": "署名这种涉及核心付出的事撞上冷战，心里肯定又堵又委屈吧。",
+      "expected_keywords": ["陆明", "署名", "实验"]
+    },
+    {
+      "id": "E04",
+      "expected_extract": true,
+      "route_mode": "daily",
+      "need_memory": true,
+      "history": [],
+      "user_text": "太开心了！我上周第一次鼓起勇气拒绝了社团学长临时塞过来的不合理熬夜排版任务，而且对方居然也理解了。",
+      "assistant_text": "哇，第一次把边界稳稳立住还拿到好结果，这波真的很值得记一笔！",
+      "expected_keywords": ["拒绝", "边界", "社团", "排版"]
+    },
+    {
+      "id": "E05",
+      "expected_extract": false,
+      "route_mode": "daily",
+      "need_memory": true,
+      "history": [],
+      "user_text": "今天中午在二食堂吃了一碗牛肉拉面，稍微有点咸。",
+      "assistant_text": "哈哈那下午记得多喝点水呀。",
+      "expected_keywords": []
+    },
+    {
+      "id": "E06",
+      "expected_extract": false,
+      "route_mode": "daily",
+      "need_memory": true,
+      "history": [],
+      "user_text": "外面突然下起一阵太阳雨，地面一下就湿了。",
+      "assistant_text": "太阳雨还挺少见的，你在室内没淋着吧？",
+      "expected_keywords": []
+    },
+    {
+      "id": "E07",
+      "expected_extract": false,
+      "route_mode": "empathy",
+      "need_memory": true,
+      "history": [],
+      "user_text": "嗯嗯好",
+      "assistant_text": "好呀，随时找我聊。",
+      "expected_keywords": []
+    },
+    {
+      "id": "E08",
+      "expected_extract": false,
+      "route_mode": "daily",
+      "need_memory": false,
+      "history": [],
+      "user_text": "你好呀，先认识一下，你叫什么名字？",
+      "assistant_text": "哈喽呀，我叫柚宁，很高兴认识你！",
+      "expected_keywords": []
+    }
+  ],
+  "dedup_cases": [
+    {
+      "id": "D01",
+      "expected_action": "SKIP",
+      "seeds": [
+        {"key": "S1", "memory_type": "event", "content": "正在准备下个月的硕士开题答辩，导师要求把消融实验补全。", "emotion_tag": "焦虑", "importance": 0.85},
+        {"key": "S2", "memory_type": "preference", "content": "喜欢晚上去操场夜跑三公里来缓解焦虑。", "emotion_tag": "释怀", "importance": 0.80}
+      ],
+      "candidate": {"memory_type": "event", "content": "近期在准备下个月的硕士开题答辩，需要补全导师要求的消融实验。", "emotion_tag": "焦虑", "importance": 0.80},
+      "expected_target_seed_key": null,
+      "must_retain_keywords": []
+    },
+    {
+      "id": "D02",
+      "expected_action": "SKIP",
+      "seeds": [
+        {"key": "S1", "memory_type": "preference", "content": "焦虑的时候去操场夜跑三公里出汗能有效放松心情。", "emotion_tag": "放松", "importance": 0.82},
+        {"key": "S2", "memory_type": "fact", "content": "平时喜欢喝温热的蜂蜜柚子茶。", "emotion_tag": "", "importance": 0.70}
+      ],
+      "candidate": {"memory_type": "preference", "content": "晚上在操场跑步能帮自己缓解焦虑。", "emotion_tag": "", "importance": 0.70},
+      "expected_target_seed_key": null,
+      "must_retain_keywords": []
+    },
+    {
+      "id": "D03",
+      "expected_action": "SKIP",
+      "seeds": [
+        {"key": "S1", "memory_type": "relationship", "content": "室友大鹏经常在宿舍深夜连麦打游戏，影响了我的睡眠作息。", "emotion_tag": "烦躁", "importance": 0.80},
+        {"key": "S2", "memory_type": "fact", "content": "计划明年秋招主攻大模型 Agent 研发岗位。", "emotion_tag": "", "importance": 0.85}
+      ],
+      "candidate": {"memory_type": "relationship", "content": "室友大鹏晚上打游戏连麦很吵，影响我睡觉。", "emotion_tag": "烦躁", "importance": 0.78},
+      "expected_target_seed_key": null,
+      "must_retain_keywords": []
+    },
+    {
+      "id": "D04",
+      "expected_action": "SKIP",
+      "seeds": [
+        {"key": "S1", "memory_type": "relationship", "content": "学长阿凯在杭州大厂做算法工程，一直热心帮我改简历和做模拟面试。", "emotion_tag": "感激", "importance": 0.82},
+        {"key": "S2", "memory_type": "event", "content": "拿到了一份杭州算法实习 Offer，但对房租预算有顾虑。", "emotion_tag": "纠结", "importance": 0.85}
+      ],
+      "candidate": {"memory_type": "relationship", "content": "在杭州工作的学长阿凯经常帮我修改简历和模拟面试。", "emotion_tag": "感激", "importance": 0.80},
+      "expected_target_seed_key": null,
+      "must_retain_keywords": []
+    },
+
+    {
+      "id": "D05",
+      "expected_action": "UPDATE",
+      "seeds": [
+        {"key": "S1", "memory_type": "event", "content": "正在全力准备下个月的硕士开题答辩，因为消融实验还没跑完很焦虑。", "emotion_tag": "焦虑", "importance": 0.85},
+        {"key": "S2", "memory_type": "preference", "content": "平时喜欢喝温热的蜂蜜柚子茶。", "emotion_tag": "", "importance": 0.70}
+      ],
+      "candidate": {"memory_type": "milestone", "content": "硕士开题答辩今天顺利通过了，导师夸赞补充的消融实验非常扎实。", "emotion_tag": "开心", "importance": 0.90},
+      "expected_target_seed_key": "S1",
+      "must_retain_keywords": ["开题", "通过"]
+    },
+    {
+      "id": "D06",
+      "expected_action": "UPDATE",
+      "seeds": [
+        {"key": "S1", "memory_type": "fact", "content": "最近作息偏晚睡，白天经常靠喝冰美式提神硬撑。", "emotion_tag": "疲惫", "importance": 0.76},
+        {"key": "S2", "memory_type": "fact", "content": "计划明年秋招主攻大模型 Agent 研发岗位。", "emotion_tag": "", "importance": 0.85}
+      ],
+      "candidate": {"memory_type": "fact", "content": "因为胃不舒服决定彻底戒掉冰美式，最近已经坚持连续两周十一点前早睡。", "emotion_tag": "平静", "importance": 0.82},
+      "expected_target_seed_key": "S1",
+      "must_retain_keywords": ["戒", "早睡"]
+    },
+    {
+      "id": "D07",
+      "expected_action": "UPDATE",
+      "seeds": [
+        {"key": "S1", "memory_type": "relationship", "content": "室友大鹏经常在宿舍深夜连麦打游戏，两人因为作息矛盾关系很僵。", "emotion_tag": "烦躁", "importance": 0.82},
+        {"key": "S2", "memory_type": "preference", "content": "焦虑的时候喜欢去操场夜跑三公里。", "emotion_tag": "放松", "importance": 0.80}
+      ],
+      "candidate": {"memory_type": "relationship", "content": "昨晚和室友大鹏坦诚聊开了，双方约定晚上十一点半后戴耳机调低音量，宿舍关系缓和了很多。", "emotion_tag": "释怀", "importance": 0.85},
+      "expected_target_seed_key": "S1",
+      "must_retain_keywords": ["大鹏", "耳机", "缓和"]
+    },
+    {
+      "id": "D08",
+      "expected_action": "UPDATE",
+      "seeds": [
+        {"key": "S1", "memory_type": "event", "content": "拿到了杭州算法实习 Offer，正在纠结房租成本高要不要去。", "emotion_tag": "纠结", "importance": 0.86},
+        {"key": "S2", "memory_type": "relationship", "content": "林师姐在实验室多模态课题上帮我排查过基线模型报错。", "emotion_tag": "感激", "importance": 0.80}
+      ],
+      "candidate": {"memory_type": "milestone", "content": "已经正式接受了杭州算法实习 Offer 并签完三方实习协议，下个月初去杭州入职。", "emotion_tag": "期待", "importance": 0.90},
+      "expected_target_seed_key": "S1",
+      "must_retain_keywords": ["杭州", "实习", "接受"]
+    },
+
+    {
+      "id": "D09",
+      "expected_action": "ADD",
+      "seeds": [
+        {"key": "S1", "memory_type": "event", "content": "正在准备下个月的硕士开题答辩，导师陈老师要求补全消融实验。", "emotion_tag": "焦虑", "importance": 0.85},
+        {"key": "S2", "memory_type": "relationship", "content": "导师陈老师每周三组会点评很严厉。", "emotion_tag": "紧张", "importance": 0.80}
+      ],
+      "candidate": {"memory_type": "event", "content": "导师陈老师今天推荐我报名下个月在上海举办的全国人工智能学术年会并帮我报销差旅费。", "emotion_tag": "开心", "importance": 0.84},
+      "expected_target_seed_key": null,
+      "must_retain_keywords": []
+    },
+    {
+      "id": "D10",
+      "expected_action": "ADD",
+      "seeds": [
+        {"key": "S1", "memory_type": "preference", "content": "焦虑的时候喜欢晚上去操场夜跑三公里放松。", "emotion_tag": "释怀", "importance": 0.82},
+        {"key": "S2", "memory_type": "preference", "content": "平时喜欢喝温热的蜂蜜柚子茶。", "emotion_tag": "", "importance": 0.70}
+      ],
+      "candidate": {"memory_type": "event", "content": "这周末新报名加入了学校的羽毛球双打社团，希望能多结识不同学院的朋友。", "emotion_tag": "期待", "importance": 0.75},
+      "expected_target_seed_key": null,
+      "must_retain_keywords": []
+    },
+    {
+      "id": "D11",
+      "expected_action": "ADD",
+      "seeds": [
+        {"key": "S1", "memory_type": "relationship", "content": "林师姐在多模态检索课题上帮我排查过基线模型复现报错。", "emotion_tag": "感激", "importance": 0.82},
+        {"key": "S2", "memory_type": "event", "content": "师弟小周负责数据清洗但经常拖延实验进度。", "emotion_tag": "烦躁", "importance": 0.80}
+      ],
+      "candidate": {"memory_type": "event", "content": "林师姐刚收到海外博士全奖录取通知，下个月实验室准备给她办一场欢送聚餐。", "emotion_tag": "不舍", "importance": 0.80},
+      "expected_target_seed_key": null,
+      "must_retain_keywords": []
+    },
+    {
+      "id": "D12",
+      "expected_action": "ADD",
+      "seeds": [
+        {"key": "S1", "memory_type": "fact", "content": "计划明年秋招主攻大模型 Agent 研发岗位。", "emotion_tag": "", "importance": 0.85},
+        {"key": "S2", "memory_type": "relationship", "content": "学长阿凯在杭州大厂做算法工程，常帮我改简历。", "emotion_tag": "感激", "importance": 0.82}
+      ],
+      "candidate": {"memory_type": "milestone", "content": "给一个开源向量检索工具库提交的文档与 Bug 修复 PR 今天被正式合并了。", "emotion_tag": "开心", "importance": 0.80},
+      "expected_target_seed_key": null,
+      "must_retain_keywords": []
+    }
+  ],
+  "forgetting_scenario": {
+    "description": "端到端核验共享边赫布降权（weight: 2->1）、独占边与孤立实体清理、全量删除后 Neo4j 0 残留",
+    "shared_triple": {
+      "source_name": "操场夜跑",
+      "source_type": "Coping",
+      "relation": "RELIEVES",
+      "target_name": "焦虑",
+      "target_type": "Emotion",
+      "evidence": "去操场夜跑有效缓解焦虑"
+    },
+    "exclusive_triple_m1": {
+      "source_name": "临时演讲",
+      "source_type": "Situation",
+      "relation": "TRIGGERS",
+      "target_name": "手心出汗",
+      "target_type": "Emotion",
+      "evidence": "临时演讲触发手心出汗"
+    }
+  }
+}

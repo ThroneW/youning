@@ -13,7 +13,7 @@ from models.profile import UserProfile
 from .graph_memory import sync_memory_to_graph
 from .llm_client import LLMClient, LLMError
 from .memory import find_similar_memories, safe_embed_text
-from .router import RouteDecision
+from .router import RouteDecision, is_pure_intro_or_greeting
 from .tracing import trace_span
 
 logger = logging.getLogger(__name__)
@@ -224,10 +224,14 @@ SUMMARY_SYSTEM_PROMPT = """你是成长陪伴 Agent「Youning（柚宁）」的�
 
 
 def should_extract_turn(decision: RouteDecision, user_text: str) -> bool:
-    """Fast zero-cost pre-filter before dispatching background memory extraction."""
+    """Fast zero-cost pre-filter before dispatching background memory extraction.
+
+    Decoupled from read-side `need_memory` so happy personal milestones in `daily` mode are not
+    silently dropped, while crisis turns, pure greetings/intros, and tiny acks are still blocked.
+    """
     if decision.risk_level == "crisis" or decision.mode == "crisis_care":
         return False
-    if decision.mode == "daily" and not decision.need_memory:
+    if is_pure_intro_or_greeting(user_text):
         return False
     if len((user_text or "").strip()) < 6:
         return False

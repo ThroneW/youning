@@ -103,6 +103,8 @@ def test_should_extract_turn_gating():
     assert should_extract_turn(RouteDecision(risk_level="none", mode="empathy", need_memory=True), "好的嗯") is False
     assert should_extract_turn(RouteDecision(risk_level="none", mode="empathy", need_memory=True), "今天导师又推翻了我的开题方案") is True
     assert should_extract_turn(RouteDecision(risk_level="none", mode="daily", need_memory=True), "好消息今天开题答辩顺利通过了") is True
+    # Read/write decoupling: even if router sets need_memory=False on a happy daily milestone, write-side still extracts!
+    assert should_extract_turn(RouteDecision(risk_level="none", mode="daily", need_memory=False), "我上周投的开源 PR 今天居然被作者合并啦，太开心了！") is True
 
 
 def test_build_memory_query_enriches_short_followup():
@@ -144,6 +146,50 @@ def test_semantic_purity_does_not_leak_unrelated_embedded_memories(app):
         # When query_embedding is None (degraded mode), falls back cleanly
         fallback = retrieve_relevant_memories(user.id, query_embedding=None, limit=5)
         assert len(fallback) == 1
+
+
+def test_calibrated_absolute_floor_and_relative_margin_drop(app):
+    """Plan A + B: block below 0.50, prune long-tail distractors when Top-1 is high, keep peers when ambiguous."""
+    import math
+
+    def _cos_vec(target_sim: float, orth_axis: int = 1) -> list[float]:
+        vec = [0.0] * EMBEDDING_DIM
+        vec[0] = target_sim
+        vec[orth_axis] = math.sqrt(max(0.0, 1.0 - target_sim * target_sim))
+        return vec
+
+    query = _axis_vec(0)
+    with app.app_context():
+        user, _, _ = _seed_user_and_conv("margin@example.com")
+        m_high = UserMemory(user_id=user.id, memory_type="event", content="核心精准命中", importance=0.8, embedding=_cos_vec(0.86, 1))
+        m_near = UserMemory(user_id=user.id, memory_type="event", content="次优相关背景", importance=0.8, embedding=_cos_vec(0.72, 2))
+        m_tail = UserMemory(user_id=user.id, memory_type="event", content="高分下的长尾远亲", importance=0.8, embedding=_cos_vec(0.55, 3))
+        m_cold = UserMemory(user_id=user.id, memory_type="event", content="低于绝对门槛的噪声", importance=0.9, embedding=_cos_vec(0.45, 4))
+        db.session.add_all([m_high, m_near, m_tail, m_cold])
+        db.session.commit()
+
+        # High-confidence query (top1=0.86): effective floor = max(0.50, 0.86 - 0.20) = 0.66
+        # Keeps 0.86 and 0.72; prunes 0.55 long-tail and 0.45 cold noise!
+        hits_decisive = retrieve_relevant_memories(user.id, query_embedding=query, limit=5)
+        contents_decisive = [m["content"] for m in hits_decisive]
+        assert "核心精准命中" in contents_decisive
+        assert "次优相关背景" in contents_decisive
+        assert "高分下的长尾远亲" not in contents_decisive
+        assert "低于绝对门槛的噪声" not in contents_decisive
+
+        # Ambiguous query (remove m_high & m_near, add top1=0.62): effective floor = max(0.50, 0.62 - 0.20) = 0.50
+        # Keeps both 0.62 and 0.55; still blocks 0.45 cold noise!
+        m_high.is_deleted = True
+        m_near.is_deleted = True
+        m_mid = UserMemory(user_id=user.id, memory_type="event", content="模糊中等命中", importance=0.8, embedding=_cos_vec(0.62, 5))
+        db.session.add(m_mid)
+        db.session.commit()
+
+        hits_ambiguous = retrieve_relevant_memories(user.id, query_embedding=query, limit=5)
+        contents_ambiguous = [m["content"] for m in hits_ambiguous]
+        assert "模糊中等命中" in contents_ambiguous
+        assert "高分下的长尾远亲" in contents_ambiguous
+        assert "低于绝对门槛的噪声" not in contents_ambiguous
 
 
 def test_safe_embed_text_degrades_on_config_or_upstream_error():

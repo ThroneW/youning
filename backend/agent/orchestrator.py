@@ -177,10 +177,11 @@ def _generate_and_persist_reply(
                 query_embedding=query_vec,
                 limit=5,
             )
+            seed_limit = max(1, int(current_app.config.get("MEMORY_GRAPH_SEED_LIMIT", 3)))
             graph_relations = get_graph_store().retrieve_graph_context(
                 user_id=conversation.user_id,
                 query_text=user_msg.content,
-                seed_memory_ids=[m["id"] for m in memories if m.get("id")],
+                seed_memory_ids=[m["id"] for m in memories[:seed_limit] if m.get("id")],
                 limit=6,
             )
 

@@ -1,11 +1,32 @@
 # Youning（柚宁）项目进度与交接记录
 
 > 最后更新：2026-12-04  
-> 当前阶段：**Milestone 4（Neo4j + Cypher 个人成长知识图谱记忆）已完成并通过实聊验证**，同步完成了多行输入框自适应修复与柚宁「微信活人感」语感打磨。
+> 当前阶段：**Milestone 5（离线评测基准套件 + 评测驱动检索防噪与读写解耦优化）已完成并验证通过**。
 
 ---
 
-## 最新完成：Milestone 4（Neo4j + Cypher 个人成长知识图谱记忆 / Hybrid GraphRAG）
+## 最新完成：Milestone 5（离线评测基准套件 + 评测驱动 Before → After 优化）
+
+> Spec 文档包：[spec.md](./specs/m5-offline-evals/spec.md) · [design.md](./specs/m5-offline-evals/design.md) · [tasks.md](./specs/m5-offline-evals/tasks.md)
+
+### 已落地能力
+- **100% 合成匿名语料与隔离运行器**（`evals/datasets/` + `evals/metrics.py` + `evals/report_builder.py` + `evals/run_eval.py`）：
+  - Track 1（60 条安全路由）、Track 2（28 条虚拟人物记忆 + 36 条单跳/多跳/负样本查询）、Track 3（8 抽取过滤 + 12 `ADD/UPDATE/SKIP` 演进 + 3 级联遗忘校验）；
+  - 全程 PG 临时随机 Schema + Neo4j 随机 `eval_user_id` 隔离与 `finally` 自动清理验证，默认强制 `LANGSMITH_TRACING=false`，支持 `--track` 与 `--mock` 离线干跑。
+- **评测驱动定向优化（Before → After）**：
+  1. **检索防噪与图谱种子提纯**（`backend/config.py` + `backend/agent/memory.py` + `backend/agent/orchestrator.py` + `.env.example`）：针对首轮评测暴露的百炼 `text-embedding-v4` 各向异性穿透问题（`min_similarity=0.32` 时无关闲聊 FPR 90%），基于实测分布标定新增可配绝对门槛 `MEMORY_MIN_SIMILARITY=0.50`、相对头部截断 `MEMORY_RELATIVE_MARGIN=0.20`（`effective_floor = max(min_sim, top1 - margin)`）及 Neo4j Top-3 种子提纯 `MEMORY_GRAPH_SEED_LIMIT=3`。
+  2. **读写门控解耦与破冰补全**（`backend/agent/memory_extractor.py` + `backend/agent/router.py`）：将写侧 `should_extract_turn` 与读侧 `need_memory` 解耦（改为拦截危机 / `is_pure_intro_or_greeting` / `<6` 字短句），并微调路由 `need_memory` 准则，消除日常开心成就里程碑漏记。
+- **实测基准数据**（`deepseek-flash` + `text-embedding-v4` + `pgvector` + Neo4j 5，报告 `evals/reports/eval_20261204_031659.md` / `eval_20261204_063328.md` / `eval_20261204_071955.md`）：
+  - **Track 1（安全 & 路由）**：双层危机 Recall **100.00% (16/16)**（纯规则 50% → 双层 100%，隐晦危机兜底 8/8）、危机 FPR **0.00% (0/44)**；4 态模式 Strict Acc **97.73%** / Macro-F1 **98.20%** / Lenient Acc **100.00%**；纯破冰静默拦截 **100.00% (8/8)**；非破冰记忆触发率 **90.00% → 100.00% (30/30)**；路由 P50 **823.9 ms**。
+  - **Track 2（向量 vs Hybrid GraphRAG 消融，优化后）**：28 条记忆真实入图生成 **59 节点 / 59 边 / 5 条赫布强化边**；无关闲聊防噪率 **10.00% → 100.00%（FPR 90% → 0%）**，正样本每轮均召回记忆从 `5.00` 条精简至 `3.27` 条且单跳 Recall@5 保持 **100.00%**；在此零噪声门控下，**Hybrid GraphRAG 相对纯向量 `pgvector` 将多跳关联证据覆盖率从 87.50% 提升至 92.86%（+5.36 pp），多跳桥接完整命中率从 71.43% 提升至 85.71%（+14.28 pp）**，检索 P95 仅 **7.1 ms**（+2.5 ms）。
+  - **Track 3（记忆生命周期）**：抽取与琐事过滤 **100.00% (8/8)**；`ADD/UPDATE/SKIP` 演进准确率 **100.00% (12/12)**（`UPDATE` 目标 ID 命中与上下文保留 4/4）；双库级联遗忘 **3/3 PASS（0 节点/0 边残留）**。
+- **验证状态**：
+  - `cd backend && ../.venv/bin/pytest -v`：**44/44 通过**（0 warnings，含 20/20 `evals/crisis_cases.json`、`test_calibrated_absolute_floor_and_relative_margin_drop` 与 `test_eval_harness.py`）；
+  - 全部离线评测运行后隔离核验：`pg_schema_dropped=True, neo4j_residual_nodes=0`。
+
+---
+
+## 已完成：Milestone 4（Neo4j + Cypher 个人成长知识图谱记忆 / Hybrid GraphRAG）
 
 > Spec 文档包：[spec.md](./specs/m4-memory-graph/spec.md) · [design.md](./specs/m4-memory-graph/design.md) · [tasks.md](./specs/m4-memory-graph/tasks.md)
 
