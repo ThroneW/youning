@@ -37,7 +37,7 @@ class ModelSpec:
     base_url: str
     api_key: str
     model_name: str
-    temperature: float = 0.75
+    temperature: float = 0.85
     timeout: float = 45.0
 
 

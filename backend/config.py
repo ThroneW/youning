@@ -118,7 +118,7 @@ def load_app_config(testing: bool = False) -> dict:
         "CHAT_MODEL_BASE_URL": chat_base_url,
         "CHAT_MODEL_API_KEY": chat_api_key,
         "CHAT_MODEL_NAME": chat_model_name,
-        "CHAT_TEMPERATURE": _env_float("CHAT_TEMPERATURE", 0.75),
+        "CHAT_TEMPERATURE": _env_float("CHAT_TEMPERATURE", 0.85),
         "ROUTER_MODEL_BASE_URL": _env("ROUTER_MODEL_BASE_URL", chat_base_url),
         "ROUTER_MODEL_API_KEY": _env("ROUTER_MODEL_API_KEY", chat_api_key),
         "ROUTER_MODEL_NAME": _env("ROUTER_MODEL_NAME", chat_model_name),
